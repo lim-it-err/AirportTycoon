@@ -25,6 +25,8 @@ internal sealed class FlightRotationState
 
     public bool LateInboundInjected { get; set; }
 
+    public bool RecoveryApplied { get; set; }
+
     public bool NoGateAvailableHoldEmitted { get; set; }
 
     public int PassengerCount { get; }

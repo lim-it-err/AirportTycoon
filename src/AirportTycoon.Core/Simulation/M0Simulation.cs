@@ -10,6 +10,7 @@ public sealed class M0Simulation
     private const int RemoteStandPenaltyScore = 3;
     private static readonly TimeSpan StandPlanBuffer = TimeSpan.FromMinutes(5);
     private readonly ISimClock _clock;
+    private readonly IRng _rng;
     private readonly AirportScenario _scenario;
     private readonly ISimEventSink _eventSink;
     private readonly IReplayCommandSink? _replayCommandSink;
@@ -32,7 +33,7 @@ public sealed class M0Simulation
             throw new ArgumentException("시뮬레이션 시계는 시나리오 시작 시각과 일치해야 합니다.", nameof(clock));
         }
 
-        var random = rng ?? throw new ArgumentNullException(nameof(rng));
+        _rng = rng ?? throw new ArgumentNullException(nameof(rng));
         _scenario = scenario ?? throw new ArgumentNullException(nameof(scenario));
         _eventSink = eventSink ?? throw new ArgumentNullException(nameof(eventSink));
         _replayCommandSink = replayCommandSink;
@@ -41,7 +42,7 @@ public sealed class M0Simulation
         _standsById = scenario.Stands.ToDictionary(stand => stand.StandId, StringComparer.OrdinalIgnoreCase);
         _aircraftTypesById = scenario.AircraftTypes.ToDictionary(type => type.TypeId, StringComparer.OrdinalIgnoreCase);
         _rotationStates = scenario.Rotations
-            .Select(plan => new FlightRotationState(plan, ResolveArrivalDelayMinutes(plan, random), ResolvePassengerCount(plan)))
+            .Select(plan => new FlightRotationState(plan, ResolveArrivalDelayMinutes(plan, _rng), ResolvePassengerCount(plan)))
             .OrderBy(state => state.Plan.ArrivalSlotTime)
             .ToList();
 
@@ -704,6 +705,7 @@ public sealed class M0Simulation
 
                     if (_clock.CurrentTime >= departureSlot.Value)
                     {
+                        var departureDelayMinutes = CalculateDepartureDelayMinutes(GetOperationalReadyForDepartureTime(state), departureSlot);
                         EnterPassengerPhase(state, PassengerPhase.Departed);
                         EmitSatisfactionChanged(state);
                         state.Phase = FlightPhase.Departed;
@@ -718,6 +720,7 @@ public sealed class M0Simulation
                         });
 
                         ReleaseStand(state, "Departure");
+                        TryApplyRecoveryFlightTime(state, departureSlot.Value, departureDelayMinutes);
                     }
 
                     break;
@@ -1656,6 +1659,61 @@ public sealed class M0Simulation
         });
 
         TryEmitPredictedTurnaroundWarning(state);
+    }
+
+    private void TryApplyRecoveryFlightTime(FlightRotationState departedState, TimeSpan departureSlot, int departureDelayMinutes)
+    {
+        if (departureDelayMinutes < 15)
+        {
+            return;
+        }
+
+        var nextState = _rotationStates
+            .Where(state =>
+                !ReferenceEquals(state, departedState) &&
+                state.Phase == FlightPhase.Scheduled &&
+                !state.RecoveryApplied &&
+                state.Plan.RecoveryProfile == RecoveryProfile.Aggressive &&
+                string.Equals(state.Plan.AircraftId, departedState.Plan.AircraftId, StringComparison.OrdinalIgnoreCase) &&
+                state.Plan.ArrivalSlotTime > departureSlot)
+            .OrderBy(state => state.Plan.ArrivalSlotTime)
+            .FirstOrDefault();
+        if (nextState is null || nextState.CurrentArrivalDelayMinutes <= 0)
+        {
+            return;
+        }
+
+        var scheduledFlightTime = nextState.Plan.ArrivalSlotTime - departureSlot;
+        if (scheduledFlightTime <= TimeSpan.Zero)
+        {
+            return;
+        }
+
+        var recoveryPercent = _rng.NextInt(5, 11);
+        var rawSavedMinutes = Math.Max(1, (int)Math.Round(scheduledFlightTime.TotalMinutes * recoveryPercent / 100.0d, MidpointRounding.AwayFromZero));
+        var savedMinutes = Math.Min(rawSavedMinutes, nextState.CurrentArrivalDelayMinutes);
+        if (savedMinutes <= 0)
+        {
+            return;
+        }
+
+        var originalDelayMinutes = nextState.CurrentArrivalDelayMinutes;
+        nextState.CurrentArrivalDelayMinutes -= savedMinutes;
+        nextState.RecoveryApplied = true;
+        nextState.TurnaroundWarningEmitted = false;
+
+        EmitEvent("RecoveryFlightTime", new[]
+        {
+            SimEventField.FromString("flight", nextState.Plan.ArrivalFlightNumber),
+            SimEventField.FromString("aircraft", nextState.Plan.AircraftId),
+            SimEventField.FromString("previousFlight", departedState.Plan.DepartureFlightNumber),
+            SimEventField.FromString("profile", FormatRecoveryProfile(nextState.Plan.RecoveryProfile)),
+            SimEventField.FromNumber("savedMin", savedMinutes),
+            SimEventField.FromNumber("originalDelayMin", originalDelayMinutes),
+            SimEventField.FromNumber("delayMin", nextState.CurrentArrivalDelayMinutes),
+        });
+
+        TryEmitPredictedTurnaroundWarning(nextState);
     }
 
     private void TryEmitPredictedTurnaroundWarning(FlightRotationState state)

@@ -36,7 +36,8 @@ public static class ReplayScenarioLoader
                 rotation.LateInboundDelayMinutes,
                 rotation.LateInboundReason,
                 rotation.LoadFactor ?? 0.85d,
-                rotation.AircraftType)),
+                rotation.AircraftType,
+                ResolveRecoveryProfile(rotation))),
             dto.Stands.Select(stand => new StandDefinition(stand.StandId, ParseStandType(stand.Type))),
             aircraftTypes.Values,
             dto.BusFleet is null ? null : new BusFleetDefinition(dto.BusFleet.Count, dto.BusFleet.RoundTripMinutes));
@@ -105,6 +106,11 @@ public static class ReplayScenarioLoader
             if (rotation.LoadFactor.HasValue && (rotation.LoadFactor.Value < 0.0d || rotation.LoadFactor.Value > 1.0d))
             {
                 throw new InvalidOperationException($"시나리오 검증 실패({scenarioPath}): loadFactor 범위를 벗어났습니다: {rotation.RotationId}");
+            }
+
+            if (!string.IsNullOrWhiteSpace(rotation.RecoveryProfile))
+            {
+                ParseRecoveryProfile(rotation.RecoveryProfile);
             }
 
             if (!seenRotationIds.Add(rotation.RotationId))
@@ -233,6 +239,36 @@ public static class ReplayScenarioLoader
         };
     }
 
+    private static RecoveryProfile ResolveRecoveryProfile(RotationDto rotation)
+    {
+        if (!string.IsNullOrWhiteSpace(rotation.RecoveryProfile))
+        {
+            return ParseRecoveryProfile(rotation.RecoveryProfile);
+        }
+
+        return IsLccFlight(rotation.ArrivalFlightNumber) || IsLccFlight(rotation.DepartureFlightNumber)
+            ? RecoveryProfile.Aggressive
+            : RecoveryProfile.None;
+    }
+
+    private static RecoveryProfile ParseRecoveryProfile(string value)
+    {
+        return value.Trim().ToLowerInvariant() switch
+        {
+            "none" => RecoveryProfile.None,
+            "aggressive" => RecoveryProfile.Aggressive,
+            _ => throw new InvalidOperationException($"알 수 없는 recoveryProfile 입니다: {value}"),
+        };
+    }
+
+    private static bool IsLccFlight(string flightNumber)
+    {
+        return flightNumber.StartsWith("7C", StringComparison.OrdinalIgnoreCase) ||
+               flightNumber.StartsWith("LJ", StringComparison.OrdinalIgnoreCase) ||
+               flightNumber.StartsWith("TW", StringComparison.OrdinalIgnoreCase) ||
+               flightNumber.StartsWith("BX", StringComparison.OrdinalIgnoreCase);
+    }
+
     private static TimeSpan ParseTime(string value)
     {
         return TimeSpan.ParseExact(value, @"hh\:mm", null);
@@ -298,6 +334,8 @@ public static class ReplayScenarioLoader
         public double? LoadFactor { get; set; }
 
         public string? AircraftType { get; set; }
+
+        public string? RecoveryProfile { get; set; }
     }
 
     private sealed class AircraftTypesDto

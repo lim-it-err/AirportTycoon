@@ -16,7 +16,8 @@ public sealed class FlightRotationPlan
         int lateInboundDelayMinutes = 0,
         string? lateInboundReason = null,
         double loadFactor = 0.85d,
-        string? aircraftTypeId = null)
+        string? aircraftTypeId = null,
+        RecoveryProfile recoveryProfile = RecoveryProfile.None)
     {
         if (string.IsNullOrWhiteSpace(rotationId))
         {
@@ -77,6 +78,7 @@ public sealed class FlightRotationPlan
         LateInboundReason = string.IsNullOrWhiteSpace(lateInboundReason) ? "LateInbound" : lateInboundReason;
         LoadFactor = loadFactor;
         AircraftTypeId = string.IsNullOrWhiteSpace(aircraftTypeId) ? null : aircraftTypeId;
+        RecoveryProfile = recoveryProfile;
     }
 
     public string RotationId { get; }
@@ -106,4 +108,6 @@ public sealed class FlightRotationPlan
     public double LoadFactor { get; }
 
     public string? AircraftTypeId { get; }
+
+    public RecoveryProfile RecoveryProfile { get; }
 }
