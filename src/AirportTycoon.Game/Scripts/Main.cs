@@ -2115,6 +2115,19 @@ public partial class Main : Control
                 arrival ?? departure ?? flight);
         }
 
+        if (string.Equals(record.Type, "StandOverlapMaterialized", StringComparison.OrdinalIgnoreCase))
+        {
+            var stand = GetField(record, "stand") ?? GetField(record, "standId") ?? "스탠드";
+            var arrival = GetField(record, "arrivalFlight") ?? flight;
+            var occupiedBy = GetField(record, "occupiedBy");
+            return new ToastContent(
+                $"{icon} {stand} 스탠드 겹침 발생 — {arrival} 게이트 대기로",
+                string.IsNullOrWhiteSpace(occupiedBy)
+                    ? "해당 스탠드가 아직 비어 있지 않습니다 — 트레이에서 빈 스탠드로 배정하세요"
+                    : $"{occupiedBy}가 아직 스탠드에 있습니다 — 트레이에서 빈 스탠드로 배정하세요",
+                arrival);
+        }
+
         if (string.Equals(record.Type, "SlotAssignmentRejected", StringComparison.OrdinalIgnoreCase))
         {
             return new ToastContent(

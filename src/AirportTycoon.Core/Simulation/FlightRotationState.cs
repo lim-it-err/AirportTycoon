@@ -9,6 +9,7 @@ internal sealed class FlightRotationState
         AssignedArrivalSlotTime = plan.ArrivalSlotTime;
         PassengerCount = passengerCount;
         Phase = FlightPhase.Scheduled;
+        InboundStatus = InboundFlightStatus.Scheduled;
     }
 
     public FlightRotationPlan Plan { get; }
@@ -18,6 +19,8 @@ internal sealed class FlightRotationState
     public int CurrentArrivalDelayMinutes { get; set; }
 
     public TimeSpan AssignedArrivalSlotTime { get; set; }
+
+    public InboundFlightStatus InboundStatus { get; set; }
 
     public bool TurnaroundWarningEmitted { get; set; }
 

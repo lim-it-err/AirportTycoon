@@ -25,7 +25,10 @@ public sealed class BoardFlightSnapshot
         int satisfactionScore,
         int delayPenalty,
         int onboardWaitPenalty,
-        int remotePenalty)
+        int remotePenalty,
+        InboundFlightStatus inboundStatus = InboundFlightStatus.None,
+        string? inboundStatusText = null,
+        TimeSpan? inboundEta = null)
     {
         RotationId = rotationId ?? throw new ArgumentNullException(nameof(rotationId));
         AircraftId = aircraftId ?? throw new ArgumentNullException(nameof(aircraftId));
@@ -50,6 +53,9 @@ public sealed class BoardFlightSnapshot
         DelayPenalty = delayPenalty;
         OnboardWaitPenalty = onboardWaitPenalty;
         RemotePenalty = remotePenalty;
+        InboundStatus = inboundStatus;
+        InboundStatusText = inboundStatusText;
+        InboundEta = inboundEta;
     }
 
     public string RotationId { get; }
@@ -97,4 +103,10 @@ public sealed class BoardFlightSnapshot
     public int OnboardWaitPenalty { get; }
 
     public int RemotePenalty { get; }
+
+    public InboundFlightStatus InboundStatus { get; }
+
+    public string? InboundStatusText { get; }
+
+    public TimeSpan? InboundEta { get; }
 }
