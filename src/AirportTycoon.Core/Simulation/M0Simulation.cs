@@ -1957,6 +1957,11 @@ public sealed class M0Simulation
         var changedSlotTimes = evaluation.FinalSlotTimesByFlight
             .Where(item => evaluation.OriginalSlotTimesByFlight.TryGetValue(item.Key, out var originalSlot) && originalSlot != item.Value)
             .ToDictionary(item => item.Key, item => item.Value, StringComparer.OrdinalIgnoreCase);
+        var changedFlightSet = new HashSet<string>(changedSlotTimes.Keys, StringComparer.OrdinalIgnoreCase);
+        var originalArrivalDelays = _rotationStates.ToDictionary(
+            state => state.Plan.ArrivalFlightNumber,
+            state => state.CurrentArrivalDelayMinutes,
+            StringComparer.OrdinalIgnoreCase);
 
         if (!_slotTable.TryReassignMany(changedSlotTimes, _clock.CurrentTime, out var rejectionReason))
         {
@@ -1975,10 +1980,17 @@ public sealed class M0Simulation
                 state.CurrentArrivalDelayMinutes = arrivalDelay;
             }
 
-            if (state.Phase != FlightPhase.Departed)
+            var arrivalDelayChanged =
+                originalArrivalDelays.TryGetValue(state.Plan.ArrivalFlightNumber, out var originalArrivalDelay) &&
+                evaluation.FinalArrivalDelaysByFlight.TryGetValue(state.Plan.ArrivalFlightNumber, out var finalArrivalDelay) &&
+                originalArrivalDelay != finalArrivalDelay;
+            var slotChanged =
+                changedFlightSet.Contains(state.Plan.ArrivalFlightNumber) ||
+                changedFlightSet.Contains(state.Plan.DepartureFlightNumber);
+
+            if (state.Phase != FlightPhase.Departed && (slotChanged || arrivalDelayChanged))
             {
-                state.TurnaroundWarningEmitted = false;
-                TryEmitPredictedTurnaroundWarning(state);
+                RefreshPredictedTurnaroundWarning(state);
             }
         }
 
@@ -1999,6 +2011,18 @@ public sealed class M0Simulation
                 SimEventField.FromString("reason", "DeepPreviewCascade"),
             });
         }
+    }
+
+    private void RefreshPredictedTurnaroundWarning(FlightRotationState state)
+    {
+        var departureSlot = _slotTable.GetAssignedSlot(state.Plan.DepartureFlightNumber);
+        if (!departureSlot.HasValue || departureSlot.Value >= GetOperationalReadyForDepartureTime(state))
+        {
+            state.TurnaroundWarningEmitted = false;
+            return;
+        }
+
+        TryEmitPredictedTurnaroundWarning(state);
     }
 
     private static int CalculateDepartureDelayMinutes(TimeSpan readyForDepartureTime, TimeSpan? departureSlot)

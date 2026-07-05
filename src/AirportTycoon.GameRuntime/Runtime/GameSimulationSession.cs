@@ -338,7 +338,7 @@ public sealed class GameSimulationSession : IDisposable
             throw new ArgumentException("로그 루트는 비어 있을 수 없습니다.", nameof(logsRoot));
         }
 
-        var sessionId = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss");
+        var sessionId = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fffffff");
         var sessionDirectory = SessionLogPaths.CreateSessionDirectory(logsRoot, sessionId);
         var scenarioPath = ResolveScenarioPath(projectRoot);
 
