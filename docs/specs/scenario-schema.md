@@ -94,6 +94,22 @@
 }
 ```
 
+## v1.3 확장 — 승객·버스 (M3, TKT-017/018)
+
+### rotations[] 추가 필드
+
+| 필드 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| `loadFactor` | number 0.0~1.0 (기본 0.85) | — | 탑승률. 승객 수 = round(기종 seats × loadFactor) |
+
+### 최상위 추가 필드
+
+| 필드 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| `busFleet` | object | M3부터 ✓ | `{ "count": 3, "roundTripMinutes": 8 }` — 공항 보유 버스 대수(=기사 수 상한)와 왕복 소요(분). 김포 3대 기준 |
+
+- 검증기: loadFactor 범위 밖, busFleet.count < 1 은 명확한 에러.
+
 ## v1.2 확장 — 공항 레이아웃 데이터 (M2, TKT-011 관제탑 뷰)
 
 **주의: 레이아웃은 프레젠테이션 데이터다.** Core 시뮬 규칙에 영향을 주지 않으며(지상 이동은 연출), Game/GameRuntime 계층만 소비한다. 파일 위치: `data/airports/{airportId}-layout.json` (예: `gmp-layout.json`).
@@ -122,6 +138,6 @@
 
 규칙:
 - `standNodes` 의 키는 시나리오 v1.1 `stands[].standId` 와 일치해야 한다 (검증: 시나리오의 모든 standId가 레이아웃에 존재).
-- `kind`: `runwayEnd` | `holdPoint` | `taxi` | `stand` | `busGate` (busGate 노드와 busRoad 엣지는 M3).
+- `kind`: `runwayEnd` | `holdPoint` | `taxi` | `stand` | `busGate` — M3부터 `busGate` 노드(터미널 버스 승강장)와 `busRoad` 엣지(버스 전용 동선, 유도로와 시각 구분: 가는 회색 점선) 사용. 리모트 스탠드는 busRoad 경로로 busGate와 연결되어야 한다 (검증 대상).
 - `active: false` 활주로는 딤 렌더링 + 비활성 라벨 (DES-003 §1 — 김포 14L).
 - 좌표는 viewport 기준 논리 좌표. 검증기: 미존재 노드 참조/고아 스탠드/중복 nodeId 는 명확한 에러.
