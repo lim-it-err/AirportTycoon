@@ -270,12 +270,16 @@ public partial class TowerViewControl : Control
 
             if (boardStand?.HasBusQueue == true)
             {
-                DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X - 10.0f, rect.Position.Y - 12.0f), "⏸ 버스 대기", HorizontalAlignment.Left, 96.0f, 10, new Color("#F7D693"));
+                var busBadge = new Rect2(rect.Position.X - 4.0f, rect.End.Y + 4.0f, 82.0f, 16.0f);
+                DrawRect(busBadge, new Color(0.18f, 0.13f, 0.04f, 0.90f));
+                DrawRect(busBadge, new Color("#E5A93D"), false, 1.0f);
+                DrawLine(new Vector2(rect.GetCenter().X, rect.End.Y), new Vector2(busBadge.Position.X + 10.0f, busBadge.Position.Y), new Color("#E5A93D"), 1.0f);
+                DrawString(ThemeDB.FallbackFont, new Vector2(busBadge.Position.X + 4.0f, busBadge.Position.Y + 12.0f), "버스 대기", HorizontalAlignment.Left, busBadge.Size.X - 8.0f, 10, new Color("#F7D693"));
             }
 
             if (stand.PenaltyMinutes > 0)
             {
-                DrawPenaltyBadge(new Rect2(rect.End.X - 34.0f, rect.Position.Y - 10.0f, 32.0f, 16.0f), $"+{stand.PenaltyMinutes}m");
+                DrawPenaltyBadge(new Rect2(rect.End.X - 34.0f, rect.Position.Y - 18.0f, 32.0f, 16.0f), $"+{stand.PenaltyMinutes}m");
             }
 
             _standHits.Add(new StandHit(rect, stand.OccupiedFlightNumber));

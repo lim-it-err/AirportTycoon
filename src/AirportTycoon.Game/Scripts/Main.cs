@@ -457,6 +457,12 @@ public partial class Main : Control
         var passengerLabel = detailVBox.GetNode<Label>("PassengerLabel");
         var satisfactionLabel = detailVBox.GetNode<Label>("SatisfactionLabel");
         var previewLabel = detailVBox.GetNode<Label>("PreviewLabel");
+        slotLabel.Text = "활주로 배정";
+        linkLabel.Text = "기체·게이트";
+        waitingLabel.Text = "지상 대기";
+        passengerLabel.Text = "탑승 현황";
+        satisfactionLabel.Text = "승객 만족";
+        previewLabel.Text = "재배정 영향";
         var existingChildren = detailVBox.GetChildren().Cast<Node>().ToArray();
         foreach (var child in existingChildren)
         {
@@ -475,12 +481,12 @@ public partial class Main : Control
             CreateDetailRow(_inboundStatusLabel, _inboundStatusValueLabel),
             CreateDetailRow(aircraftLabel, _aircraftValueLabel),
         });
-        AddDetailSection(detailVBox, "슬롯·스탠드", new[]
+        AddDetailSection(detailVBox, "배정 (활주로·게이트)", new[]
         {
             CreateDetailRow(slotLabel, _slotValueLabel),
             CreateDetailRow(linkLabel, _linkValueLabel),
         });
-        AddDetailSection(detailVBox, "대기·승객", new[]
+        AddDetailSection(detailVBox, "지상 대기·탑승 현황", new[]
         {
             CreateDetailRow(waitingLabel, _waitingValueLabel, out _waitingWarnPanel),
             CreateDetailRow(passengerLabel, _passengerValueLabel),
@@ -1326,16 +1332,16 @@ public partial class Main : Control
         var icon = selectedFlight.OperationType == RunwayOperationType.Arrival ? "▼" : "▲";
         _selectionTitleLabel.Text = $"{icon}{selectedFlight.FlightNumber}";
         _detailHintLabel.Text = $"{selectedFlight.RunwayId} · {selectedFlight.RotationId}";
-        _statusValueLabel.Text = selectedFlight.StatusText;
+        _statusValueLabel.Text = FormatDisplayStatus(selectedFlight.StatusText);
         _inboundStatusValueLabel.Text = BuildInboundStatusSummary(selectedFlight);
         _aircraftValueLabel.Text = selectedFlight.AircraftId;
         _slotValueLabel.Text = $"{selectedFlight.SlotTime:hh\\:mm} ({selectedFlight.RunwayId})";
         _linkValueLabel.Text = BuildLinkSummary(selectedFlight);
         _waitingValueLabel.Text = selectedFlight.WaitingReason is null
-            ? "-"
+            ? "지상 대기 없음"
             : selectedFlight.ExpectedWaitMinutes.HasValue
-                ? $"{selectedFlight.WaitingReason}, 예상 {selectedFlight.ExpectedWaitMinutes.Value}분"
-                : $"{selectedFlight.WaitingReason}, 예상치 없음";
+                ? $"{FormatWaitingReason(selectedFlight.WaitingReason)}, 예상 {selectedFlight.ExpectedWaitMinutes.Value}분"
+                : $"{FormatWaitingReason(selectedFlight.WaitingReason)}, 해소 시각 계산 중";
         _passengerValueLabel.Text = BuildPassengerSummary(selectedFlight);
         _satisfactionValueLabel.Text = BuildSatisfactionSummary(selectedFlight);
         _previewValueLabel.Text = BuildPreviewSummary(selectedFlight.FlightNumber);
@@ -1397,6 +1403,22 @@ public partial class Main : Control
             ? $" / ETA {selectedFlight.InboundEta.Value:hh\\:mm}"
             : string.Empty;
         return $"{selectedFlight.InboundStatusText}{etaText}";
+    }
+
+    private static string FormatDisplayStatus(string statusText)
+    {
+        return string.IsNullOrWhiteSpace(statusText)
+            ? "-"
+            : statusText.Replace("BusQueue", "버스 대기", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string FormatWaitingReason(string waitingReason)
+    {
+        return waitingReason switch
+        {
+            _ when string.Equals(waitingReason, "BusQueue", StringComparison.OrdinalIgnoreCase) => "버스 대기",
+            _ => waitingReason,
+        };
     }
 
     private static string BuildPassengerSummary(BoardFlightSnapshot selectedFlight)

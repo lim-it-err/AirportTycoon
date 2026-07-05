@@ -337,6 +337,33 @@ offset_right = 204.0
 offset_bottom = -12.0
 text = "v0.0.0"
 
+[node name="DiagnosticMetricsLabel" type="Label" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 7
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 214.0
+offset_top = -36.0
+offset_right = 540.0
+offset_bottom = -12.0
+theme_override_font_sizes/font_size = 11
+text = "draw --ms · refresh --ms · fps --"
+
+[node name="DiagnosticLogLabel" type="Label" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 7
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 24.0
+offset_top = -96.0
+offset_right = 620.0
+offset_bottom = -40.0
+theme_override_font_sizes/font_size = 11
+text = "진단 로그 대기"
+autowrap_mode = 3
+
 [node name="FleetStatusLabel" type="Label" parent="."]
 layout_mode = 1
 anchors_preset = 8

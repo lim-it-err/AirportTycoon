@@ -8,9 +8,9 @@ public partial class SlotBoardControl : Control
 {
     private const float LeftLabelWidth = 148.0f;
     private const float BaseHeaderHeight = 32.0f;
-    private const float BaseRunwayRowHeight = 82.0f;
-    private const float BaseWaitingTrayHeight = 48.0f;
-    private const float BaseStandRowHeight = 48.0f;
+    private const float BaseRunwayRowHeight = 64.0f;
+    private const float BaseWaitingTrayHeight = 34.0f;
+    private const float BaseStandRowHeight = 56.0f;
     private const float BaseBlockHeight = 22.0f;
     private const float BaseLanePadding = 8.0f;
     private const float BoardBottomPadding = 16.0f;
@@ -44,13 +44,13 @@ public partial class SlotBoardControl : Control
 
     private float HeaderHeight => BaseHeaderHeight;
 
-    private float RunwayRowHeight => Math.Max(54.0f, BaseRunwayRowHeight * GetRowScale());
+    private float RunwayRowHeight => Math.Max(48.0f, BaseRunwayRowHeight * GetRowScale());
 
-    private float WaitingTrayHeight => Math.Max(34.0f, BaseWaitingTrayHeight * GetRowScale());
+    private float WaitingTrayHeight => Math.Max(28.0f, BaseWaitingTrayHeight * GetRowScale());
 
-    private float StandRowHeight => Math.Max(34.0f, BaseStandRowHeight * GetRowScale());
+    private float StandRowHeight => GetStandRowHeight();
 
-    private float BlockHeight => Math.Max(17.0f, BaseBlockHeight * GetRowScale());
+    private float BlockHeight => Math.Max(18.0f, Math.Min(30.0f, StandRowHeight * 0.52f));
 
     private float LanePadding => Math.Max(5.0f, BaseLanePadding * GetRowScale());
 
@@ -270,6 +270,7 @@ public partial class SlotBoardControl : Control
             DrawStandPreviewRows();
             DrawPastDim();
             DrawCurrentTimeLine();
+            DrawSelectedTimeGuides();
             DrawConnectors();
             DrawChainLayer();
             DrawRunwayBlocks();
@@ -621,6 +622,20 @@ public partial class SlotBoardControl : Control
         DrawString(ThemeDB.FallbackFont, new Vector2(x + 6.0f, HeaderHeight + 14.0f), _snapshot.CurrentTime.ToString(@"hh\:mm"), HorizontalAlignment.Left, -1, 11, new Color("#35C4D7"));
     }
 
+    private void DrawSelectedTimeGuides()
+    {
+        if (_snapshot is null || string.IsNullOrWhiteSpace(_selectedFlightNumber))
+        {
+            return;
+        }
+
+        foreach (var flight in _snapshot.Flights.Where(flight => IsSelected(flight.FlightNumber, flight.LinkedFlightNumber)))
+        {
+            var x = GetSlotX(flight.SlotTime);
+            DrawLine(new Vector2(x, HeaderHeight), new Vector2(x, Size.Y - 16.0f), new Color(0.95f, 0.82f, 0.45f, 0.34f), 1.3f);
+        }
+    }
+
     private void DrawConnectors()
     {
         if (_snapshot is null)
@@ -650,14 +665,34 @@ public partial class SlotBoardControl : Control
 
             if (arrival is not null)
             {
-                DrawLine(new Vector2(standRect.Position.X, standRect.GetCenter().Y), GetRunwayBlockCenter(arrival), color, width);
+                var marker = GetRunwayBlockRect(arrival);
+                DrawRightAngleConnector(
+                    new Vector2(marker.Position.X, marker.End.Y),
+                    standRect.Position,
+                    color,
+                    width);
             }
 
             if (departure is not null)
             {
-                DrawLine(new Vector2(standRect.End.X, standRect.GetCenter().Y), GetRunwayBlockCenter(departure), color, width);
+                var marker = GetRunwayBlockRect(departure);
+                DrawRightAngleConnector(
+                    new Vector2(standRect.End.X, standRect.Position.Y),
+                    new Vector2(marker.End.X, marker.End.Y),
+                    color,
+                    width);
             }
         }
+    }
+
+    private void DrawRightAngleConnector(Vector2 start, Vector2 end, Color color, float width)
+    {
+        var bendY = start.Y < end.Y
+            ? Math.Min(end.Y - 4.0f, start.Y + Math.Max(8.0f, (end.Y - start.Y) * 0.58f))
+            : Math.Max(end.Y + 4.0f, start.Y - Math.Max(8.0f, (start.Y - end.Y) * 0.58f));
+        DrawLine(start, new Vector2(start.X, bendY), color, width);
+        DrawLine(new Vector2(start.X, bendY), new Vector2(end.X, bendY), color, width);
+        DrawLine(new Vector2(end.X, bendY), end, color, width);
     }
 
     private void DrawChainLayer()
@@ -667,65 +702,56 @@ public partial class SlotBoardControl : Control
             return;
         }
 
-        var selectedAircraftId = _snapshot.Flights
-            .FirstOrDefault(flight => IsSelected(flight.FlightNumber, flight.LinkedFlightNumber))
-            ?.AircraftId;
-
-        if (_showAllChains)
-        {
-            foreach (var aircraftGroup in _snapshot.Flights.GroupBy(flight => flight.AircraftId, StringComparer.OrdinalIgnoreCase))
-            {
-                if (!string.Equals(aircraftGroup.Key, selectedAircraftId, StringComparison.OrdinalIgnoreCase))
-                {
-                    DrawAircraftChain(aircraftGroup.Key, new Color(0.84f, 0.89f, 0.97f, 0.40f), 1.0f);
-                }
-            }
-        }
-
-        if (!string.IsNullOrWhiteSpace(selectedAircraftId))
-        {
-            DrawAircraftChain(selectedAircraftId, new Color(0.48f, 0.87f, 0.95f, 0.92f), 2.0f);
-        }
-    }
-
-    private void DrawAircraftChain(string aircraftId, Color color, float width)
-    {
-        if (_snapshot is null)
-        {
-            return;
-        }
-
-        var points = new List<ChainPoint>();
-        foreach (var flight in _snapshot.Flights.Where(flight => string.Equals(flight.AircraftId, aircraftId, StringComparison.OrdinalIgnoreCase)))
-        {
-            points.Add(new ChainPoint(flight.SlotTime, GetRunwayBlockCenter(flight)));
-        }
-
         for (var index = 0; index < _snapshot.Stands.Count; index++)
         {
             var stand = _snapshot.Stands[index];
-            foreach (var allocation in _snapshot.StandAllocations.Where(allocation =>
-                         string.Equals(allocation.AircraftId, aircraftId, StringComparison.OrdinalIgnoreCase) &&
-                         string.Equals(allocation.StandId, stand.StandId, StringComparison.OrdinalIgnoreCase)))
+            foreach (var allocation in _snapshot.StandAllocations.Where(allocation => string.Equals(allocation.StandId, stand.StandId, StringComparison.OrdinalIgnoreCase)))
             {
-                var midpoint = allocation.OccupiedFromTime + TimeSpan.FromTicks((allocation.OccupiedUntilTime - allocation.OccupiedFromTime).Ticks / 2);
-                points.Add(new ChainPoint(midpoint, GetStandBlockRect(index, allocation).GetCenter()));
+                var next = FindNextRotationFlight(allocation);
+                if (next is null)
+                {
+                    continue;
+                }
+
+                var selected = IsSelected(allocation.ArrivalFlightNumber, allocation.DepartureFlightNumber) ||
+                               IsSelected(next.FlightNumber, next.LinkedFlightNumber);
+                if (!_showAllChains && !selected)
+                {
+                    continue;
+                }
+
+                DrawNextRotationTag(GetStandBlockRect(index, allocation), next.FlightNumber, selected);
             }
         }
+    }
 
-        var ordered = points
-            .OrderBy(point => point.Time)
-            .Select(point => point.Position)
-            .ToArray();
-        if (ordered.Length < 2)
+    private BoardFlightSnapshot? FindNextRotationFlight(BoardStandAllocationSnapshot allocation)
+    {
+        var departure = _snapshot?.Flights.FirstOrDefault(flight => string.Equals(flight.FlightNumber, allocation.DepartureFlightNumber, StringComparison.OrdinalIgnoreCase));
+        if (_snapshot is null || departure is null)
         {
-            return;
+            return null;
         }
 
-        for (var index = 0; index < ordered.Length - 1; index++)
-        {
-            DrawLine(ordered[index], ordered[index + 1], color, width);
-        }
+        return _snapshot.Flights
+            .Where(flight =>
+                string.Equals(flight.AircraftId, allocation.AircraftId, StringComparison.OrdinalIgnoreCase) &&
+                flight.SlotTime > departure.SlotTime &&
+                !string.Equals(flight.FlightNumber, allocation.ArrivalFlightNumber, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(flight.FlightNumber, allocation.DepartureFlightNumber, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(flight => flight.SlotTime)
+            .FirstOrDefault();
+    }
+
+    private void DrawNextRotationTag(Rect2 standRect, string nextFlightNumber, bool selected)
+    {
+        var text = $"▶ 다음 {nextFlightNumber}";
+        var fontSize = 9;
+        var textSize = ThemeDB.FallbackFont.GetStringSize(text, HorizontalAlignment.Left, -1, fontSize);
+        var rect = new Rect2(standRect.End.X + 5.0f, standRect.GetCenter().Y - 8.0f, textSize.X + 8.0f, 16.0f);
+        DrawRect(rect, selected ? new Color("#193C49") : new Color(0.08f, 0.12f, 0.18f, 0.80f));
+        DrawRect(rect, selected ? new Color("#35C4D7") : new Color("#46688F"), false, selected ? 1.5f : 1.0f);
+        DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 4.0f, GetTextBaselineY(rect, fontSize)), text, HorizontalAlignment.Left, rect.Size.X - 8.0f, fontSize, selected ? new Color("#DFF9FF") : new Color("#9FB2CE"));
     }
 
     private void DrawDashedLine(Vector2 start, Vector2 end, Color color, float width)
@@ -988,12 +1014,12 @@ public partial class SlotBoardControl : Control
 
     private Rect2 GetRunwayBlockRect(BoardFlightSnapshot flight)
     {
-        var x = GetSlotX(flight.SlotTime) + 2.0f;
-        var width = Math.Max(1.0f, SlotMinutes * GetMinuteWidth());
-        var markerHeight = Math.Max(7.0f, BlockHeight * 0.45f);
+        var width = Math.Max(10.0f, SlotMinutes * GetMinuteWidth());
+        var x = GetSlotX(flight.SlotTime) - (width * 0.5f);
+        var markerHeight = Math.Max(28.0f, RunwayRowHeight * 0.60f);
         var centerY = flight.OperationType == RunwayOperationType.Arrival
-            ? HeaderHeight + (RunwayRowHeight * 0.28f)
-            : HeaderHeight + (RunwayRowHeight * 0.72f);
+            ? HeaderHeight + (RunwayRowHeight * 0.32f)
+            : HeaderHeight + (RunwayRowHeight * 0.68f);
         return new Rect2(x, centerY - (markerHeight * 0.5f), width, markerHeight);
     }
 
@@ -1008,18 +1034,65 @@ public partial class SlotBoardControl : Control
     {
         var startTime = stand.OccupiedFromTime;
         var endTime = stand.OccupiedUntilTime;
-        var x = GetSlotX(startTime) + 2.0f;
+        var x = GetSlotX(startTime);
         var width = Math.Max(1.0f, (float)(endTime - startTime).TotalMinutes * GetMinuteWidth());
-        var y = GetStandRowTop(standIndex) + (StandRowHeight - BlockHeight) * 0.5f;
-        return new Rect2(x, y, width, BlockHeight);
+        var lane = GetStandLane(stand);
+        if (lane.laneCount <= 1)
+        {
+            var y = GetStandRowTop(standIndex) + (StandRowHeight - BlockHeight) * 0.5f;
+            return new Rect2(x, y, width, BlockHeight);
+        }
+
+        var rowTop = GetStandRowTop(standIndex);
+        var laneHeight = Math.Max(15.0f, (StandRowHeight - 8.0f) / 2.0f);
+        var y2 = rowTop + 4.0f + (lane.laneIndex * laneHeight);
+        return new Rect2(x, y2, width, Math.Max(14.0f, laneHeight - 3.0f));
     }
 
     private Rect2 GetStandBlockHitRect(int standIndex, BoardStandAllocationSnapshot stand)
     {
         var rect = GetStandBlockRect(standIndex, stand);
-        var rowTop = GetStandRowTop(standIndex);
-        var hitHeight = Math.Max(MinimumHitHeight, StandRowHeight);
-        return new Rect2(rect.Position.X, rowTop + ((StandRowHeight - hitHeight) * 0.5f), rect.Size.X, hitHeight);
+        var hitHeight = Math.Max(MinimumHitHeight, rect.Size.Y);
+        return new Rect2(rect.Position.X, rect.GetCenter().Y - (hitHeight * 0.5f), rect.Size.X, hitHeight);
+    }
+
+    private (int laneIndex, int laneCount) GetStandLane(BoardStandAllocationSnapshot allocation)
+    {
+        if (_snapshot is null)
+        {
+            return (0, 1);
+        }
+
+        var allocations = _snapshot.StandAllocations
+            .Where(item => string.Equals(item.StandId, allocation.StandId, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(item => item.OccupiedFromTime)
+            .ThenBy(item => item.DepartureFlightNumber, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        var hasOverlap = allocations.Any(item =>
+            !ReferenceEquals(item, allocation) &&
+            item.OccupiedFromTime < allocation.OccupiedUntilTime &&
+            allocation.OccupiedFromTime < item.OccupiedUntilTime);
+        if (!hasOverlap)
+        {
+            return (0, 1);
+        }
+
+        var laneEnds = new[] { TimeSpan.MinValue, TimeSpan.MinValue };
+        foreach (var item in allocations)
+        {
+            var laneIndex = item.OccupiedFromTime >= laneEnds[0]
+                ? 0
+                : item.OccupiedFromTime >= laneEnds[1]
+                    ? 1
+                    : laneEnds[0] <= laneEnds[1] ? 0 : 1;
+            laneEnds[laneIndex] = item.OccupiedUntilTime;
+            if (ReferenceEquals(item, allocation) || string.Equals(item.DepartureFlightNumber, allocation.DepartureFlightNumber, StringComparison.OrdinalIgnoreCase))
+            {
+                return (laneIndex, 2);
+            }
+        }
+
+        return (0, 2);
     }
 
     private static Rect2 BuildBadgeRect(Rect2 blockRect, string badgeText)
@@ -1114,12 +1187,55 @@ public partial class SlotBoardControl : Control
 
     private BlockHit? FindBlock(Vector2 position)
     {
-        if (position.X <= GetStickyLabelRight())
+        if (_snapshot is null || position.X <= GetStickyLabelRight())
         {
             return null;
         }
 
-        return _blockHits.LastOrDefault(block => block.Rect.HasPoint(position));
+        return EnumerateCurrentBlockHits().LastOrDefault(block => block.Rect.HasPoint(position));
+    }
+
+    private IEnumerable<BlockHit> EnumerateCurrentBlockHits()
+    {
+        if (_snapshot is null)
+        {
+            yield break;
+        }
+
+        var top = HeaderHeight + RunwayRowHeight;
+        var trayX = 8.0f;
+        var waitIndex = 0;
+        foreach (var waitingFlight in _snapshot.WaitingFlights.Take(2))
+        {
+            var rect = new Rect2(trayX, top + 8.0f + (waitIndex * 24.0f), LeftLabelWidth - 16.0f, 22.0f);
+            yield return new BlockHit(waitingFlight.ArrivalFlightNumber, rect, false, DragKind.WaitingTray, BuildWaitingTooltip(waitingFlight));
+            waitIndex++;
+        }
+
+        foreach (var flight in _snapshot.Flights.OrderBy(flight => flight.OperationType))
+        {
+            yield return new BlockHit(flight.FlightNumber, GetRunwayBlockHitRect(flight), flight.IsLocked, DragKind.Slot, BuildFlightTooltip(flight));
+        }
+
+        for (var index = 0; index < _snapshot.Stands.Count; index++)
+        {
+            var stand = _snapshot.Stands[index];
+            var allocations = _snapshot.StandAllocations
+                .Where(allocation => string.Equals(allocation.StandId, stand.StandId, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(allocation => allocation.OccupiedFromTime);
+            foreach (var allocation in allocations)
+            {
+                var visualStatus = allocation.IsLocked
+                    ? allocation.PenaltyMinutes > 0 ? BoardFlightVisualStatus.Delay : BoardFlightVisualStatus.Active
+                    : BoardFlightVisualStatus.OnTime;
+                yield return new BlockHit(
+                    allocation.DepartureFlightNumber,
+                    GetStandBlockHitRect(index, allocation),
+                    allocation.IsLocked,
+                    DragKind.Stand,
+                    BuildStandTooltip(allocation, visualStatus));
+            }
+        }
     }
 
     private void UpdateBlockTooltip(Vector2 position)
@@ -1290,17 +1406,10 @@ public partial class SlotBoardControl : Control
             return;
         }
 
-        var trayX = stickyLeft + 8.0f;
-        var waitIndex = 0;
-        foreach (var waitingFlight in _snapshot.WaitingFlights.Take(2))
-        {
-            var rect = new Rect2(trayX, top + 8.0f + (waitIndex * 24.0f), LeftLabelWidth - 16.0f, 22.0f);
-            DrawRect(rect, new Color("#3A2E14"));
-            DrawRect(rect, IsSelected(waitingFlight.ArrivalFlightNumber, waitingFlight.DepartureFlightNumber) ? new Color("#D6E4F8") : new Color("#E5A93D"), false, 1.5f);
-            DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 6.0f, rect.Position.Y + 15.0f), $"⏸ {waitingFlight.ArrivalFlightNumber}", HorizontalAlignment.Left, rect.Size.X - 12.0f, 10, new Color("#F7D693"));
-            _blockHits.Add(new BlockHit(waitingFlight.ArrivalFlightNumber, rect, false, DragKind.WaitingTray, BuildWaitingTooltip(waitingFlight)));
-            waitIndex++;
-        }
+        var extraText = _snapshot.WaitingFlights.Count > 1
+            ? $" · +{_snapshot.WaitingFlights.Count - 1}"
+            : string.Empty;
+        DrawString(ThemeDB.FallbackFont, new Vector2(stickyLeft + 12.0f, top + Math.Min(39.0f, WaitingTrayHeight * 0.82f)), $"대기 {_snapshot.WaitingFlights.Count}편{extraText}", HorizontalAlignment.Left, LeftLabelWidth - 24.0f, 10, new Color("#F7D693"));
     }
 
     private void DrawStickyStandLabels(float stickyLeft)
@@ -1354,6 +1463,18 @@ public partial class SlotBoardControl : Control
         }
 
         return Math.Min(1.0f, Math.Max(0.64f, available / natural));
+    }
+
+    private float GetStandRowHeight()
+    {
+        if (_snapshot is null || _snapshot.Stands.Count == 0 || Size.Y <= 0.0f)
+        {
+            return Math.Max(38.0f, BaseStandRowHeight * GetRowScale());
+        }
+
+        var available = Math.Max(160.0f, Size.Y - HeaderHeight - BoardBottomPadding);
+        var remaining = available - RunwayRowHeight - WaitingTrayHeight;
+        return Math.Max(38.0f, Math.Min(68.0f, remaining / _snapshot.Stands.Count));
     }
 
     private float GetMinuteWidth()
