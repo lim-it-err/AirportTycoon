@@ -2,7 +2,8 @@ param(
     [string]$OutputPath = "",
     [ValidateSet('board', 'tower')]
     [string]$View = "board",
-    [int]$AdvanceMinutes = 0
+    [int]$AdvanceMinutes = 0,
+    [string]$ScenarioPath = ""
 )
 
 $ErrorActionPreference = 'Stop'
@@ -22,6 +23,10 @@ if ([string]::IsNullOrWhiteSpace($OutputPath)) {
 }
 elseif (-not [System.IO.Path]::IsPathRooted($OutputPath)) {
     $OutputPath = Join-Path $repoRoot $OutputPath
+}
+
+if (-not [string]::IsNullOrWhiteSpace($ScenarioPath) -and -not [System.IO.Path]::IsPathRooted($ScenarioPath)) {
+    $ScenarioPath = Join-Path $repoRoot $ScenarioPath
 }
 
 $outputDirectory = Split-Path -Parent $OutputPath
@@ -44,6 +49,9 @@ try {
     }
     $env:AIRPORTTYCOON_CAPTURE_SIM_MINUTES = [Math]::Max(0, $AdvanceMinutes)
     $env:AIRPORTTYCOON_CAPTURE_EXIT = '1'
+    if (-not [string]::IsNullOrWhiteSpace($ScenarioPath)) {
+        $env:AIRPORTTYCOON_SCENARIO_PATH = $ScenarioPath
+    }
 
     & $godotBin --path '.\src\AirportTycoon.Game' --quit-after 5
     if ($LASTEXITCODE -ne 0) {
@@ -62,5 +70,6 @@ finally {
     Remove-Item Env:AIRPORTTYCOON_CAPTURE_TOWER -ErrorAction SilentlyContinue
     Remove-Item Env:AIRPORTTYCOON_CAPTURE_SIM_MINUTES -ErrorAction SilentlyContinue
     Remove-Item Env:AIRPORTTYCOON_CAPTURE_EXIT -ErrorAction SilentlyContinue
+    Remove-Item Env:AIRPORTTYCOON_SCENARIO_PATH -ErrorAction SilentlyContinue
     Pop-Location
 }

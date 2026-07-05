@@ -192,6 +192,21 @@ public sealed class GameSimulationSession : IDisposable
 
     private static string ResolveScenarioPath(string projectRoot)
     {
+        var scenarioOverride = Environment.GetEnvironmentVariable("AIRPORTTYCOON_SCENARIO_PATH");
+        if (!string.IsNullOrWhiteSpace(scenarioOverride))
+        {
+            var resolvedOverride = Path.IsPathRooted(scenarioOverride)
+                ? scenarioOverride
+                : Path.GetFullPath(Path.Combine(projectRoot, scenarioOverride));
+
+            if (!File.Exists(resolvedOverride))
+            {
+                throw new FileNotFoundException("지정한 시나리오 파일을 찾지 못했습니다.", resolvedOverride);
+            }
+
+            return resolvedOverride;
+        }
+
         var gmpPath = Path.Combine(projectRoot, "data", "scenarios", "gmp-day1.json");
         if (File.Exists(gmpPath))
         {
