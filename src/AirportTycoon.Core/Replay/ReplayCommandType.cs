@@ -6,4 +6,6 @@ public enum ReplayCommandType
     ReassignStand,
     ShiftRotation,
     SetSpeed,
+    ConfirmRecoveryQueue,
+    PriorityDeparture,
 }

@@ -4,8 +4,13 @@ namespace AirportTycoon.Core.Replay;
 
 public sealed class ReplayCommand
 {
-    public ReplayCommand(TimeSpan time, ReplayCommandType commandType, string? flightNumber = null, TimeSpan? newSlotTime = null, SimulationSpeed? speed = null, string? standId = null, string? rotationId = null, int? deltaMinutes = null, bool useDeepCascade = false)
+    public ReplayCommand(TimeSpan time, ReplayCommandType commandType, string? flightNumber = null, TimeSpan? newSlotTime = null, SimulationSpeed? speed = null, string? standId = null, string? rotationId = null, int? deltaMinutes = null, bool useDeepCascade = false, IEnumerable<string>? flightNumbers = null)
     {
+        var flightNumberList = (flightNumbers ?? Array.Empty<string>())
+            .Where(item => !string.IsNullOrWhiteSpace(item))
+            .Select(item => item.Trim())
+            .ToArray();
+
         switch (commandType)
         {
             case ReplayCommandType.ReassignSlot:
@@ -51,6 +56,20 @@ public sealed class ReplayCommand
                 }
 
                 break;
+            case ReplayCommandType.ConfirmRecoveryQueue:
+                if (flightNumberList.Length == 0)
+                {
+                    throw new ArgumentException("복구 큐 확정 명령에는 항공편 순서가 필요합니다.", nameof(flightNumbers));
+                }
+
+                break;
+            case ReplayCommandType.PriorityDeparture:
+                if (string.IsNullOrWhiteSpace(flightNumber))
+                {
+                    throw new ArgumentException("우선 출발 명령에는 항공편 번호가 필요합니다.", nameof(flightNumber));
+                }
+
+                break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(commandType), commandType, "지원하지 않는 리플레이 명령입니다.");
         }
@@ -64,6 +83,7 @@ public sealed class ReplayCommand
         RotationId = rotationId;
         DeltaMinutes = deltaMinutes;
         UseDeepCascade = useDeepCascade;
+        FlightNumbers = flightNumberList;
     }
 
     public TimeSpan Time { get; }
@@ -83,4 +103,6 @@ public sealed class ReplayCommand
     public int? DeltaMinutes { get; }
 
     public bool UseDeepCascade { get; }
+
+    public IReadOnlyList<string> FlightNumbers { get; }
 }

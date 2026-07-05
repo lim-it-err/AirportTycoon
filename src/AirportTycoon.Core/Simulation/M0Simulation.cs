@@ -205,6 +205,65 @@ public sealed class M0Simulation
         return new ReassignResult(true, null, evaluation.AffectedFlights);
     }
 
+    public RecoveryQueueResult ConfirmRecoveryQueue(IEnumerable<string> departureFlightNumbers)
+    {
+        var orderedFlights = NormalizeFlightOrder(departureFlightNumbers);
+        _replayCommandSink?.Record(new ReplayCommand(_clock.CurrentTime, ReplayCommandType.ConfirmRecoveryQueue, flightNumbers: orderedFlights));
+
+        var evaluation = BuildRecoveryQueueEvaluation(orderedFlights);
+        if (!evaluation.CanApply)
+        {
+            EmitRecoveryQueueRejected(evaluation.RejectionReason ?? "복구 큐 확정이 거부되었습니다.");
+            return new RecoveryQueueResult(false, evaluation.RejectionReason, Array.Empty<RecoveryQueueAssignment>(), evaluation.AffectedFlights);
+        }
+
+        ApplyDeepEvaluation(evaluation, orderedFlights.ToArray());
+        var assignments = orderedFlights
+            .Select(flight => new RecoveryQueueAssignment(flight, evaluation.FinalSlotTimesByFlight[flight]))
+            .ToArray();
+
+        EmitEvent("RecoveryQueueConfirmed", new[]
+        {
+            SimEventField.FromString("flights", string.Join(",", orderedFlights)),
+            SimEventField.FromNumber("assignedCount", assignments.Length),
+            SimEventField.FromString("firstSlot", assignments.First().AssignedSlot.ToString(@"hh\:mm")),
+            SimEventField.FromString("lastSlot", assignments.Last().AssignedSlot.ToString(@"hh\:mm")),
+            SimEventField.FromNumber("affectedFlights", evaluation.AffectedFlights.Count),
+        });
+
+        return new RecoveryQueueResult(true, null, assignments, evaluation.AffectedFlights);
+    }
+
+    public RecoveryQueueResult GrantPriorityDeparture(string departureFlightNumber)
+    {
+        if (string.IsNullOrWhiteSpace(departureFlightNumber))
+        {
+            throw new ArgumentException("우선 출발 항공편 번호는 비어 있을 수 없습니다.", nameof(departureFlightNumber));
+        }
+
+        _replayCommandSink?.Record(new ReplayCommand(_clock.CurrentTime, ReplayCommandType.PriorityDeparture, departureFlightNumber));
+
+        var orderedFlights = new[] { departureFlightNumber.Trim() };
+        var evaluation = BuildRecoveryQueueEvaluation(orderedFlights);
+        if (!evaluation.CanApply)
+        {
+            EmitRecoveryQueueRejected(evaluation.RejectionReason ?? "우선 출발 지정이 거부되었습니다.");
+            return new RecoveryQueueResult(false, evaluation.RejectionReason, Array.Empty<RecoveryQueueAssignment>(), evaluation.AffectedFlights);
+        }
+
+        ApplyDeepEvaluation(evaluation, orderedFlights);
+        var assignment = new RecoveryQueueAssignment(orderedFlights[0], evaluation.FinalSlotTimesByFlight[orderedFlights[0]]);
+
+        EmitEvent("PriorityDepartureGranted", new[]
+        {
+            SimEventField.FromString("flight", assignment.FlightNumber),
+            SimEventField.FromString("slot", assignment.AssignedSlot.ToString(@"hh\:mm")),
+            SimEventField.FromNumber("affectedFlights", evaluation.AffectedFlights.Count),
+        });
+
+        return new RecoveryQueueResult(true, null, new[] { assignment }, evaluation.AffectedFlights);
+    }
+
     public ReassignPreview PreviewShiftRotation(string rotationId, int deltaMinutes)
     {
         var rotationState = FindRotationStateByRotationId(rotationId);
@@ -1149,6 +1208,15 @@ public sealed class M0Simulation
         });
     }
 
+    private void EmitRecoveryQueueRejected(string rejectionReason)
+    {
+        EmitEvent("RecoveryQueueRejected", new[]
+        {
+            SimEventField.FromString("level", "ERROR"),
+            SimEventField.FromString("reason", rejectionReason),
+        });
+    }
+
     private FlightRotationState FindRotationState(string flightNumber)
     {
         var rotationState = _rotationStates.SingleOrDefault(state =>
@@ -1359,6 +1427,78 @@ public sealed class M0Simulation
         }
 
         return evaluation;
+    }
+
+    private DeepReassignmentEvaluation BuildRecoveryQueueEvaluation(IReadOnlyList<string> orderedDepartureFlights)
+    {
+        if (orderedDepartureFlights.Count == 0)
+        {
+            return DeepReassignmentEvaluation.Rejected("복구 큐에 항공편이 없습니다.", Array.Empty<ReassignAffectedFlight>());
+        }
+
+        var queueFlightSet = new HashSet<string>(orderedDepartureFlights, StringComparer.OrdinalIgnoreCase);
+        if (queueFlightSet.Count != orderedDepartureFlights.Count)
+        {
+            return DeepReassignmentEvaluation.Rejected("복구 큐에 중복 항공편이 있습니다.", Array.Empty<ReassignAffectedFlight>());
+        }
+
+        var reservedSlots = new HashSet<TimeSpan>();
+        var seedMoves = new List<SlotMove>(orderedDepartureFlights.Count);
+        foreach (var flightNumber in orderedDepartureFlights)
+        {
+            var state = FindRotationState(flightNumber);
+            if (IsArrivalFlight(state, flightNumber))
+            {
+                return DeepReassignmentEvaluation.Rejected("복구 큐에는 출발편만 넣을 수 있습니다.", Array.Empty<ReassignAffectedFlight>());
+            }
+
+            if (state.Phase == FlightPhase.Departed || state.Phase == FlightPhase.Diverted)
+            {
+                return DeepReassignmentEvaluation.Rejected("이미 종료된 항공편은 복구 큐에 넣을 수 없습니다.", Array.Empty<ReassignAffectedFlight>());
+            }
+
+            var earliestSlot = RoundUpToSlot(Max(_clock.CurrentTime + TimeSpan.FromMinutes(5), GetOperationalReadyForDepartureTime(state)));
+            if (!TryFindNextRecoverySlot(earliestSlot, queueFlightSet, reservedSlots, out var assignedSlot))
+            {
+                return DeepReassignmentEvaluation.Rejected("복구 큐를 배정할 남은 슬롯이 없습니다.", Array.Empty<ReassignAffectedFlight>());
+            }
+
+            reservedSlots.Add(assignedSlot);
+            seedMoves.Add(new SlotMove(flightNumber, assignedSlot));
+        }
+
+        return BuildDeepEvaluation(seedMoves, orderedDepartureFlights);
+    }
+
+    private bool TryFindNextRecoverySlot(TimeSpan earliestSlot, ISet<string> queueFlights, ISet<TimeSpan> reservedSlots, out TimeSpan assignedSlot)
+    {
+        for (var slot = earliestSlot; slot <= _scenario.EndTime; slot += TimeSpan.FromMinutes(5))
+        {
+            if (reservedSlots.Contains(slot) || IsRunwayClosedAt(slot))
+            {
+                continue;
+            }
+
+            var occupyingAssignment = _slotTable.GetAllAssignments().FirstOrDefault(assignment => assignment.SlotTime == slot);
+            if (occupyingAssignment is not null && !queueFlights.Contains(occupyingAssignment.FlightNumber))
+            {
+                continue;
+            }
+
+            assignedSlot = slot;
+            return true;
+        }
+
+        assignedSlot = TimeSpan.Zero;
+        return false;
+    }
+
+    private static IReadOnlyList<string> NormalizeFlightOrder(IEnumerable<string> flightNumbers)
+    {
+        return (flightNumbers ?? throw new ArgumentNullException(nameof(flightNumbers)))
+            .Where(flightNumber => !string.IsNullOrWhiteSpace(flightNumber))
+            .Select(flightNumber => flightNumber.Trim())
+            .ToArray();
     }
 
     private DeepReassignmentEvaluation EvaluateDeepRotationShift(FlightRotationState state, int deltaMinutes)
@@ -1660,6 +1800,13 @@ public sealed class M0Simulation
     private static TimeSpan Max(TimeSpan left, TimeSpan right)
     {
         return left > right ? left : right;
+    }
+
+    private static TimeSpan RoundUpToSlot(TimeSpan value)
+    {
+        var slotTicks = TimeSpan.FromMinutes(5).Ticks;
+        var roundedTicks = ((value.Ticks + slotTicks - 1) / slotTicks) * slotTicks;
+        return TimeSpan.FromTicks(roundedTicks);
     }
 
     private bool IsRunwayClosedAt(TimeSpan time)

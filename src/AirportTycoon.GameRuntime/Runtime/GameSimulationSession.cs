@@ -17,6 +17,7 @@ public sealed class GameSimulationSession : IDisposable
     private double _pendingRealSeconds;
     private int _deliveredEventCount;
     private SimulationSpeed _resumeSpeed;
+    private string? _priorityDepartureFlightNumber;
 
     public GameSimulationSession(GameSimulationSessionOptions options)
     {
@@ -70,6 +71,51 @@ public sealed class GameSimulationSession : IDisposable
     public BoardSnapshot GetBoardSnapshot()
     {
         return _simulation.GetBoardSnapshot();
+    }
+
+    public RecoveryQueueSnapshot BuildRecoveryQueue()
+    {
+        var snapshot = _simulation.GetBoardSnapshot();
+        var horizonEnd = snapshot.CurrentTime + TimeSpan.FromMinutes(30);
+        var availableSlots = CountAvailableSlots(snapshot, horizonEnd);
+        var candidates = snapshot.Flights
+            .Where(flight =>
+                flight.OperationType == RunwayOperationType.Departure &&
+                flight.Phase != FlightPhase.Departed &&
+                flight.Phase != FlightPhase.Diverted &&
+                flight.SlotTime <= horizonEnd &&
+                (flight.SlotTime <= snapshot.CurrentTime || flight.DelayMinutes > 0 || !string.IsNullOrWhiteSpace(flight.WaitingReason)))
+            .Select(flight => new RecoveryQueueItem(
+                flight.FlightNumber,
+                flight.RotationId,
+                flight.SlotTime,
+                flight.DelayMinutes,
+                Math.Max(0, (int)(snapshot.EndTime - flight.SlotTime).TotalMinutes),
+                CountDownstreamRotations(snapshot, flight),
+                string.Equals(_priorityDepartureFlightNumber, flight.FlightNumber, StringComparison.OrdinalIgnoreCase)))
+            .OrderBy(item => item.CurfewRemainingMinutes)
+            .ThenByDescending(item => item.DownstreamFlightCount)
+            .ThenByDescending(item => item.DelayMinutes)
+            .ThenBy(item => item.CurrentSlot)
+            .ToArray();
+
+        return new RecoveryQueueSnapshot(candidates.Length > availableSlots && candidates.Length > 0, availableSlots, candidates);
+    }
+
+    public RecoveryQueueResult ConfirmRecoveryQueue(IEnumerable<string> orderedDepartureFlights)
+    {
+        return _simulation.ConfirmRecoveryQueue(orderedDepartureFlights);
+    }
+
+    public RecoveryQueueResult GrantPriorityDeparture(string departureFlightNumber)
+    {
+        var result = _simulation.GrantPriorityDeparture(departureFlightNumber);
+        if (result.Applied)
+        {
+            _priorityDepartureFlightNumber = departureFlightNumber;
+        }
+
+        return result;
     }
 
     public DaySummary BuildDaySummary()
@@ -218,6 +264,43 @@ public sealed class GameSimulationSession : IDisposable
         return _scenario.Stands
             .Select(stand => _simulation.PreviewStandReassign(flightNumber, stand.StandId))
             .ToArray();
+    }
+
+    private int CountAvailableSlots(BoardSnapshot snapshot, TimeSpan horizonEnd)
+    {
+        var occupiedSlots = snapshot.Flights
+            .Where(flight => flight.SlotTime > snapshot.CurrentTime && flight.SlotTime <= horizonEnd)
+            .Select(flight => flight.SlotTime)
+            .ToHashSet();
+        var count = 0;
+        for (var slot = RoundUpToSlot(snapshot.CurrentTime + TimeSpan.FromMinutes(5)); slot <= horizonEnd; slot += TimeSpan.FromMinutes(5))
+        {
+            if (!occupiedSlots.Contains(slot) && !_scenario.RunwayClosures.Any(closure => slot >= closure.StartTime && slot < closure.EndTime))
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
+    private static int CountDownstreamRotations(BoardSnapshot snapshot, BoardFlightSnapshot departure)
+    {
+        return snapshot.Flights
+            .Where(flight =>
+                string.Equals(flight.AircraftId, departure.AircraftId, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(flight.RotationId, departure.RotationId, StringComparison.OrdinalIgnoreCase) &&
+                flight.SlotTime > departure.SlotTime)
+            .Select(flight => flight.RotationId)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Count();
+    }
+
+    private static TimeSpan RoundUpToSlot(TimeSpan value)
+    {
+        var slotTicks = TimeSpan.FromMinutes(5).Ticks;
+        var roundedTicks = ((value.Ticks + slotTicks - 1) / slotTicks) * slotTicks;
+        return TimeSpan.FromTicks(roundedTicks);
     }
 
     public void Dispose()

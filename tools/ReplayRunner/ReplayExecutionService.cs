@@ -142,6 +142,12 @@ public sealed class ReplayExecutionService
                 }
 
                 return command.Speed.Value;
+            case ReplayCommandType.ConfirmRecoveryQueue:
+                simulation.ConfirmRecoveryQueue(command.FlightNumbers);
+                return currentSpeed;
+            case ReplayCommandType.PriorityDeparture:
+                simulation.GrantPriorityDeparture(command.FlightNumber!);
+                return currentSpeed;
             default:
                 throw new ArgumentOutOfRangeException(nameof(command), command.CommandType, "지원하지 않는 리플레이 명령입니다.");
         }
