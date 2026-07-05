@@ -7,7 +7,9 @@ public sealed class AirportScenario
         string runwayId,
         TimeSpan startTime,
         TimeSpan endTime,
-        IEnumerable<FlightRotationPlan> rotations)
+        IEnumerable<FlightRotationPlan> rotations,
+        IEnumerable<StandDefinition>? stands = null,
+        IEnumerable<AircraftTypeDefinition>? aircraftTypes = null)
     {
         if (string.IsNullOrWhiteSpace(scenarioId))
         {
@@ -29,6 +31,8 @@ public sealed class AirportScenario
         StartTime = startTime;
         EndTime = endTime;
         Rotations = (rotations ?? throw new ArgumentNullException(nameof(rotations))).ToArray();
+        Stands = (stands ?? Array.Empty<StandDefinition>()).ToArray();
+        AircraftTypes = (aircraftTypes ?? Array.Empty<AircraftTypeDefinition>()).ToArray();
     }
 
     public string ScenarioId { get; }
@@ -40,4 +44,8 @@ public sealed class AirportScenario
     public TimeSpan EndTime { get; }
 
     public IReadOnlyList<FlightRotationPlan> Rotations { get; }
+
+    public IReadOnlyList<StandDefinition> Stands { get; }
+
+    public IReadOnlyList<AircraftTypeDefinition> AircraftTypes { get; }
 }

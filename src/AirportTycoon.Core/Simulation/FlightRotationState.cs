@@ -24,7 +24,21 @@ internal sealed class FlightRotationState
 
     public bool LateInboundInjected { get; set; }
 
+    public bool NoGateAvailableHoldEmitted { get; set; }
+
+    public string? PreferredStandId { get; set; }
+
+    public string? CurrentStandId { get; set; }
+
+    public StandType? CurrentStandType { get; set; }
+
+    public int CurrentStandPenaltyMinutes { get; set; }
+
+    public TimeSpan? TurnaroundStartedAt { get; set; }
+
     public TimeSpan ActualArrivalTime => AssignedArrivalSlotTime + TimeSpan.FromMinutes(CurrentArrivalDelayMinutes);
 
-    public TimeSpan ReadyForDepartureTime => ActualArrivalTime + TimeSpan.FromMinutes(Plan.MinimumTurnaroundMinutes);
+    public int EffectiveTurnaroundMinutes => Plan.MinimumTurnaroundMinutes + CurrentStandPenaltyMinutes;
+
+    public TimeSpan ReadyForDepartureTime => (TurnaroundStartedAt ?? ActualArrivalTime) + TimeSpan.FromMinutes(EffectiveTurnaroundMinutes);
 }

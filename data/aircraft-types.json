@@ -1,0 +1,7 @@
+{
+  "types": [
+    { "typeId": "B738", "sizeClass": "narrow", "seats": 189, "baseTurnaroundMinutes": 35 },
+    { "typeId": "A321", "sizeClass": "narrow", "seats": 220, "baseTurnaroundMinutes": 35 },
+    { "typeId": "B772", "sizeClass": "wide", "seats": 340, "baseTurnaroundMinutes": 60 }
+  ]
+}

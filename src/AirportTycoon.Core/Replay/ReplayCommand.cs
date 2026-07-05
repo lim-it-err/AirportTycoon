@@ -4,7 +4,7 @@ namespace AirportTycoon.Core.Replay;
 
 public sealed class ReplayCommand
 {
-    public ReplayCommand(TimeSpan time, ReplayCommandType commandType, string? flightNumber = null, TimeSpan? newSlotTime = null, SimulationSpeed? speed = null)
+    public ReplayCommand(TimeSpan time, ReplayCommandType commandType, string? flightNumber = null, TimeSpan? newSlotTime = null, SimulationSpeed? speed = null, string? standId = null)
     {
         switch (commandType)
         {
@@ -17,6 +17,18 @@ public sealed class ReplayCommand
                 if (!newSlotTime.HasValue)
                 {
                     throw new ArgumentException("재배정 명령에는 새 슬롯 시각이 필요합니다.", nameof(newSlotTime));
+                }
+
+                break;
+            case ReplayCommandType.ReassignStand:
+                if (string.IsNullOrWhiteSpace(flightNumber))
+                {
+                    throw new ArgumentException("스탠드 재배정 명령에는 항공편 번호가 필요합니다.", nameof(flightNumber));
+                }
+
+                if (string.IsNullOrWhiteSpace(standId))
+                {
+                    throw new ArgumentException("스탠드 재배정 명령에는 standId 가 필요합니다.", nameof(standId));
                 }
 
                 break;
@@ -36,6 +48,7 @@ public sealed class ReplayCommand
         FlightNumber = flightNumber;
         NewSlotTime = newSlotTime;
         Speed = speed;
+        StandId = standId;
     }
 
     public TimeSpan Time { get; }
@@ -47,4 +60,6 @@ public sealed class ReplayCommand
     public TimeSpan? NewSlotTime { get; }
 
     public SimulationSpeed? Speed { get; }
+
+    public string? StandId { get; }
 }

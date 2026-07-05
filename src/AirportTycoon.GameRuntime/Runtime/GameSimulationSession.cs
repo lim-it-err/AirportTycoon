@@ -133,6 +133,11 @@ public sealed class GameSimulationSession : IDisposable
         return _simulation.ReassignSlot(flightNumber, slotTime);
     }
 
+    public StandReassignResult ApplyStandReassign(string flightNumber, string standId)
+    {
+        return _simulation.ReassignStand(flightNumber, standId);
+    }
+
     public IReadOnlyList<BoardSlotPreview> BuildSlotPreviewMap(string flightNumber)
     {
         var previews = new List<BoardSlotPreview>();

@@ -93,3 +93,35 @@
   ]
 }
 ```
+
+## v1.2 확장 — 공항 레이아웃 데이터 (M2, TKT-011 관제탑 뷰)
+
+**주의: 레이아웃은 프레젠테이션 데이터다.** Core 시뮬 규칙에 영향을 주지 않으며(지상 이동은 연출), Game/GameRuntime 계층만 소비한다. 파일 위치: `data/airports/{airportId}-layout.json` (예: `gmp-layout.json`).
+
+```json
+{
+  "airportId": "GMP",
+  "viewport": { "width": 1920, "height": 1080 },
+  "nodes": [
+    { "nodeId": "RW14R-THR", "x": 200, "y": 300, "kind": "runwayEnd" },
+    { "nodeId": "HP-B1",     "x": 400, "y": 380, "kind": "holdPoint" },
+    { "nodeId": "TX-B2",     "x": 600, "y": 420, "kind": "taxi" },
+    { "nodeId": "STAND-G1",  "x": 700, "y": 560, "kind": "stand" }
+  ],
+  "edges": [
+    { "from": "RW14R-THR", "to": "HP-B1", "kind": "runway" },
+    { "from": "HP-B1", "to": "TX-B2", "kind": "taxiway" }
+  ],
+  "runways": [
+    { "runwayId": "RWY14R", "thresholdNode": "RW14R-THR", "exitNode": "HP-B1", "active": true },
+    { "runwayId": "RWY14L", "thresholdNode": "RW14L-THR", "exitNode": "HP-C1", "active": false }
+  ],
+  "standNodes": { "G1": "STAND-G1" }
+}
+```
+
+규칙:
+- `standNodes` 의 키는 시나리오 v1.1 `stands[].standId` 와 일치해야 한다 (검증: 시나리오의 모든 standId가 레이아웃에 존재).
+- `kind`: `runwayEnd` | `holdPoint` | `taxi` | `stand` | `busGate` (busGate 노드와 busRoad 엣지는 M3).
+- `active: false` 활주로는 딤 렌더링 + 비활성 라벨 (DES-003 §1 — 김포 14L).
+- 좌표는 viewport 기준 논리 좌표. 검증기: 미존재 노드 참조/고아 스탠드/중복 nodeId 는 명확한 에러.

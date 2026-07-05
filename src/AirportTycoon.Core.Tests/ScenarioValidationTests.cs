@@ -22,10 +22,12 @@ public sealed class ScenarioValidationTests
         simulation.Run(SimulationSpeed.SixteenX);
 
         Assert.Equal(20, scenario.Rotations.Count);
-        Assert.InRange(sink.Records.Count, 125, 127);
+        Assert.InRange(sink.Records.Count, 165, 175);
         Assert.Contains(sink.Records, record => record.Type == "SimulationFinished");
         Assert.Contains(sink.Records, record => record.Type == "DelayInjected");
         Assert.Contains(sink.Records, record => record.Type == "TurnAroundWarning");
+        Assert.Contains(sink.Records, record => record.Type == "StandAssigned");
+        Assert.Contains(sink.Records, record => record.Type == "StandReleased");
     }
 
     [Fact]
@@ -111,6 +113,89 @@ public sealed class ScenarioValidationTests
         Assert.Contains("기체 참조", exception.Message);
     }
 
+    [Fact]
+    public void UnknownAircraftTypeIsRejectedWithClearMessage()
+    {
+        var tempRoot = CreateTempScenarioRoot();
+        File.WriteAllText(Path.Combine(tempRoot, "data", "aircraft-types.json"), """
+        {
+          "types": [
+            { "typeId": "B738", "sizeClass": "narrow", "seats": 189, "baseTurnaroundMinutes": 35 }
+          ]
+        }
+        """);
+
+        var path = Path.Combine(tempRoot, "data", "scenarios", "scenario.json");
+        File.WriteAllText(path, """
+        {
+          "scenarioId": "invalid-aircraft-type",
+          "runwayId": "RWY14R",
+          "startTime": "06:00",
+          "endTime": "08:00",
+          "stands": [
+            { "standId": "G1", "type": "contact-single" }
+          ],
+          "rotations": [
+            {
+              "rotationId": "ROT-001",
+              "aircraftId": "HL0001",
+              "aircraftType": "B772",
+              "arrivalFlightNumber": "AT0001",
+              "departureFlightNumber": "AT0002",
+              "arrivalSlotTime": "06:30",
+              "departureSlotTime": "07:10",
+              "minimumTurnaroundMinutes": 35
+            }
+          ]
+        }
+        """);
+
+        var exception = Assert.Throws<InvalidOperationException>(() => ReplayScenarioLoader.Load(path));
+        Assert.Contains("존재하지 않는 aircraftType 참조", exception.Message);
+    }
+
+    [Fact]
+    public void DuplicateStandIdIsRejectedWithClearMessage()
+    {
+        var tempRoot = CreateTempScenarioRoot();
+        File.WriteAllText(Path.Combine(tempRoot, "data", "aircraft-types.json"), """
+        {
+          "types": [
+            { "typeId": "B738", "sizeClass": "narrow", "seats": 189, "baseTurnaroundMinutes": 35 }
+          ]
+        }
+        """);
+
+        var path = Path.Combine(tempRoot, "data", "scenarios", "scenario.json");
+        File.WriteAllText(path, """
+        {
+          "scenarioId": "duplicate-stand",
+          "runwayId": "RWY14R",
+          "startTime": "06:00",
+          "endTime": "08:00",
+          "stands": [
+            { "standId": "G1", "type": "contact-single" },
+            { "standId": "G1", "type": "remote" }
+          ],
+          "rotations": [
+            {
+              "rotationId": "ROT-001",
+              "aircraftId": "HL0001",
+              "aircraftType": "B738",
+              "arrivalFlightNumber": "AT0001",
+              "departureFlightNumber": "AT0002",
+              "arrivalSlotTime": "06:30",
+              "departureSlotTime": "07:10",
+              "minimumTurnaroundMinutes": 35
+            }
+          ]
+        }
+        """);
+
+        var exception = Assert.Throws<InvalidOperationException>(() => ReplayScenarioLoader.Load(path));
+        Assert.Contains("중복 standId", exception.Message);
+    }
+
     private static string WriteTempScenario(string json)
     {
         var directory = Path.Combine(Path.GetTempPath(), "AirportTycoon-ScenarioValidation", Guid.NewGuid().ToString("N"));
@@ -118,6 +203,13 @@ public sealed class ScenarioValidationTests
         var path = Path.Combine(directory, "scenario.json");
         File.WriteAllText(path, json);
         return path;
+    }
+
+    private static string CreateTempScenarioRoot()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "AirportTycoon-ScenarioValidation", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(directory, "data", "scenarios"));
+        return directory;
     }
 
     private static string FindRepositoryRoot()

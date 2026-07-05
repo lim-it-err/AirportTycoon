@@ -101,6 +101,14 @@ public sealed class ReplayExecutionService
 
                 simulation.ReassignSlot(command.FlightNumber!, command.NewSlotTime.Value);
                 return currentSpeed;
+            case ReplayCommandType.ReassignStand:
+                if (string.IsNullOrWhiteSpace(command.StandId))
+                {
+                    throw new InvalidOperationException("ReassignStand 명령에는 standId 가 필요합니다.");
+                }
+
+                simulation.ReassignStand(command.FlightNumber!, command.StandId);
+                return currentSpeed;
             case ReplayCommandType.SetSpeed:
                 if (!command.Speed.HasValue)
                 {

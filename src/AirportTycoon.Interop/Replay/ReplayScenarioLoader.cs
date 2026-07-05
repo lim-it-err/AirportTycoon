@@ -14,7 +14,8 @@ public static class ReplayScenarioLoader
             PropertyNameCaseInsensitive = true,
         }) ?? throw new InvalidOperationException("시나리오 JSON 역직렬화에 실패했습니다.");
 
-        ValidateDto(dto, fullPath);
+        var aircraftTypes = LoadAircraftTypes(fullPath, dto);
+        ValidateDto(dto, fullPath, aircraftTypes);
 
         return new AirportScenario(
             dto.ScenarioId,
@@ -33,10 +34,13 @@ public static class ReplayScenarioLoader
                 rotation.RandomArrivalDelayMaxMinutes,
                 string.IsNullOrWhiteSpace(rotation.LateInboundTriggerTime) ? null : ParseTime(rotation.LateInboundTriggerTime),
                 rotation.LateInboundDelayMinutes,
-                rotation.LateInboundReason)));
+                rotation.LateInboundReason,
+                rotation.AircraftType)),
+            dto.Stands.Select(stand => new StandDefinition(stand.StandId, ParseStandType(stand.Type))),
+            aircraftTypes.Values);
     }
 
-    private static void ValidateDto(ScenarioDto dto, string scenarioPath)
+    private static void ValidateDto(ScenarioDto dto, string scenarioPath, IReadOnlyDictionary<string, AircraftTypeDefinition> aircraftTypes)
     {
         if (string.IsNullOrWhiteSpace(dto.RunwayId))
         {
@@ -66,12 +70,34 @@ public static class ReplayScenarioLoader
 
         var seenRotationIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var seenFlightNumbers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seenStandIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var requiresAircraftType = dto.Stands.Count > 0 || dto.Rotations.Any(rotation => !string.IsNullOrWhiteSpace(rotation.AircraftType));
+
+        foreach (var stand in dto.Stands)
+        {
+            if (!seenStandIds.Add(stand.StandId))
+            {
+                throw new InvalidOperationException($"시나리오 검증 실패({scenarioPath}): 중복 standId 입니다: {stand.StandId}");
+            }
+
+            ParseStandType(stand.Type);
+        }
 
         foreach (var rotation in dto.Rotations)
         {
             if (string.IsNullOrWhiteSpace(rotation.AircraftId))
             {
                 throw new InvalidOperationException($"시나리오 검증 실패({scenarioPath}): rotation {rotation.RotationId} 에 존재하지 않는 기체 참조가 있습니다.");
+            }
+
+            if (requiresAircraftType && string.IsNullOrWhiteSpace(rotation.AircraftType))
+            {
+                throw new InvalidOperationException($"시나리오 검증 실패({scenarioPath}): rotation {rotation.RotationId} 에 aircraftType 이 필요합니다.");
+            }
+
+            if (!string.IsNullOrWhiteSpace(rotation.AircraftType) && !aircraftTypes.ContainsKey(rotation.AircraftType))
+            {
+                throw new InvalidOperationException($"시나리오 검증 실패({scenarioPath}): 존재하지 않는 aircraftType 참조입니다: {rotation.AircraftType}");
             }
 
             if (!seenRotationIds.Add(rotation.RotationId))
@@ -106,6 +132,87 @@ public static class ReplayScenarioLoader
         }
     }
 
+    private static Dictionary<string, AircraftTypeDefinition> LoadAircraftTypes(string scenarioPath, ScenarioDto dto)
+    {
+        if (dto.Stands.Count == 0 && dto.Rotations.All(rotation => string.IsNullOrWhiteSpace(rotation.AircraftType)))
+        {
+            return new Dictionary<string, AircraftTypeDefinition>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        var aircraftTypesPath = ResolveAircraftTypesPath(scenarioPath);
+        if (aircraftTypesPath is null)
+        {
+            throw new InvalidOperationException($"시나리오 검증 실패({scenarioPath}): data/aircraft-types.json 을 찾지 못했습니다.");
+        }
+
+        var json = File.ReadAllText(aircraftTypesPath);
+        var dtoRoot = JsonSerializer.Deserialize<AircraftTypesDto>(json, new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true,
+        }) ?? throw new InvalidOperationException($"기종 데이터 역직렬화에 실패했습니다: {aircraftTypesPath}");
+
+        var definitions = new Dictionary<string, AircraftTypeDefinition>(StringComparer.OrdinalIgnoreCase);
+        foreach (var type in dtoRoot.Types)
+        {
+            if (definitions.ContainsKey(type.TypeId))
+            {
+                throw new InvalidOperationException($"기종 데이터 검증 실패({aircraftTypesPath}): 중복 typeId 입니다: {type.TypeId}");
+            }
+
+            definitions[type.TypeId] = new AircraftTypeDefinition(
+                type.TypeId,
+                ParseAircraftSizeClass(type.SizeClass),
+                type.Seats,
+                type.BaseTurnaroundMinutes);
+        }
+
+        return definitions;
+    }
+
+    private static string? ResolveAircraftTypesPath(string scenarioPath)
+    {
+        var current = new DirectoryInfo(Path.GetDirectoryName(scenarioPath) ?? Directory.GetCurrentDirectory());
+        while (current is not null)
+        {
+            var directCandidate = Path.Combine(current.FullName, "aircraft-types.json");
+            if (File.Exists(directCandidate))
+            {
+                return directCandidate;
+            }
+
+            var nestedCandidate = Path.Combine(current.FullName, "data", "aircraft-types.json");
+            if (File.Exists(nestedCandidate))
+            {
+                return nestedCandidate;
+            }
+
+            current = current.Parent;
+        }
+
+        return null;
+    }
+
+    private static AircraftSizeClass ParseAircraftSizeClass(string value)
+    {
+        return value.Trim().ToLowerInvariant() switch
+        {
+            "narrow" => AircraftSizeClass.Narrow,
+            "wide" => AircraftSizeClass.Wide,
+            _ => throw new InvalidOperationException($"알 수 없는 sizeClass 입니다: {value}"),
+        };
+    }
+
+    private static StandType ParseStandType(string value)
+    {
+        return value.Trim().ToLowerInvariant() switch
+        {
+            "contact-single" => StandType.ContactSingle,
+            "contact-double" => StandType.ContactDouble,
+            "remote" => StandType.Remote,
+            _ => throw new InvalidOperationException($"알 수 없는 stand type 입니다: {value}"),
+        };
+    }
+
     private static TimeSpan ParseTime(string value)
     {
         return TimeSpan.ParseExact(value, @"hh\:mm", null);
@@ -121,7 +228,16 @@ public static class ReplayScenarioLoader
 
         public string EndTime { get; set; } = string.Empty;
 
+        public List<StandDto> Stands { get; set; } = new();
+
         public List<RotationDto> Rotations { get; set; } = new();
+    }
+
+    private sealed class StandDto
+    {
+        public string StandId { get; set; } = string.Empty;
+
+        public string Type { get; set; } = string.Empty;
     }
 
     private sealed class RotationDto
@@ -149,5 +265,23 @@ public static class ReplayScenarioLoader
         public int LateInboundDelayMinutes { get; set; }
 
         public string? LateInboundReason { get; set; }
+
+        public string? AircraftType { get; set; }
+    }
+
+    private sealed class AircraftTypesDto
+    {
+        public List<AircraftTypeDto> Types { get; set; } = new();
+    }
+
+    private sealed class AircraftTypeDto
+    {
+        public string TypeId { get; set; } = string.Empty;
+
+        public string SizeClass { get; set; } = string.Empty;
+
+        public int Seats { get; set; }
+
+        public int BaseTurnaroundMinutes { get; set; }
     }
 }

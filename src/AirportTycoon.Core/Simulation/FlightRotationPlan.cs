@@ -14,7 +14,8 @@ public sealed class FlightRotationPlan
         int randomArrivalDelayMaxMinutes = 0,
         TimeSpan? lateInboundTriggerTime = null,
         int lateInboundDelayMinutes = 0,
-        string? lateInboundReason = null)
+        string? lateInboundReason = null,
+        string? aircraftTypeId = null)
     {
         if (string.IsNullOrWhiteSpace(rotationId))
         {
@@ -68,6 +69,7 @@ public sealed class FlightRotationPlan
         LateInboundTriggerTime = lateInboundTriggerTime;
         LateInboundDelayMinutes = lateInboundDelayMinutes;
         LateInboundReason = string.IsNullOrWhiteSpace(lateInboundReason) ? "LateInbound" : lateInboundReason;
+        AircraftTypeId = string.IsNullOrWhiteSpace(aircraftTypeId) ? null : aircraftTypeId;
     }
 
     public string RotationId { get; }
@@ -93,4 +95,6 @@ public sealed class FlightRotationPlan
     public int LateInboundDelayMinutes { get; }
 
     public string LateInboundReason { get; }
+
+    public string? AircraftTypeId { get; }
 }

@@ -12,6 +12,8 @@ public sealed class M0Simulation
     private readonly IReplayCommandSink? _replayCommandSink;
     private readonly List<FlightRotationState> _rotationStates;
     private readonly RunwaySlotTable _slotTable;
+    private readonly Dictionary<string, StandDefinition> _standsById;
+    private readonly Dictionary<string, AircraftTypeDefinition> _aircraftTypesById;
     private bool _sessionStarted;
     private bool _sessionFinished;
 
@@ -28,6 +30,8 @@ public sealed class M0Simulation
         _eventSink = eventSink ?? throw new ArgumentNullException(nameof(eventSink));
         _replayCommandSink = replayCommandSink;
         _slotTable = new RunwaySlotTable(scenario.RunwayId, eventSink);
+        _standsById = scenario.Stands.ToDictionary(stand => stand.StandId, StringComparer.OrdinalIgnoreCase);
+        _aircraftTypesById = scenario.AircraftTypes.ToDictionary(type => type.TypeId, StringComparer.OrdinalIgnoreCase);
         _rotationStates = scenario.Rotations
             .Select(plan => new FlightRotationState(plan, ResolveArrivalDelayMinutes(plan, random)))
             .OrderBy(state => state.Plan.ArrivalSlotTime)
@@ -148,6 +152,72 @@ public sealed class M0Simulation
         return new ReassignResult(true, null, evaluation.AffectedFlights);
     }
 
+    public StandReassignResult ReassignStand(string flightNumber, string standId)
+    {
+        _replayCommandSink?.Record(new ReplayCommand(_clock.CurrentTime, ReplayCommandType.ReassignStand, flightNumber, standId: standId));
+
+        if (_standsById.Count == 0)
+        {
+            const string reason = "이 시나리오에는 스탠드 구성이 없습니다.";
+            EmitStandAssignmentRejected(flightNumber, standId, reason);
+            return new StandReassignResult(false, reason, null, 0);
+        }
+
+        var state = FindRotationState(flightNumber);
+        if (!_standsById.TryGetValue(standId, out var stand))
+        {
+            var reason = $"알 수 없는 스탠드입니다: {standId}";
+            EmitStandAssignmentRejected(flightNumber, standId, reason);
+            return new StandReassignResult(false, reason, null, 0);
+        }
+
+        if (state.Phase == FlightPhase.Departed)
+        {
+            const string reason = "이미 출발한 항공편에는 스탠드를 재배정할 수 없습니다.";
+            EmitStandAssignmentRejected(flightNumber, standId, reason);
+            return new StandReassignResult(false, reason, null, 0);
+        }
+
+        if (state.Phase == FlightPhase.Scheduled)
+        {
+            state.PreferredStandId = stand.StandId;
+            EmitStandAssigned(state, stand, GetStandPenaltyMinutes(state, stand), "ManualPreference");
+            return new StandReassignResult(true, null, stand.StandId, GetStandPenaltyMinutes(state, stand));
+        }
+
+        if (string.Equals(state.CurrentStandId, stand.StandId, StringComparison.OrdinalIgnoreCase))
+        {
+            state.PreferredStandId = stand.StandId;
+            return new StandReassignResult(true, null, stand.StandId, state.CurrentStandPenaltyMinutes);
+        }
+
+        if (IsStandOccupiedByAnother(state, stand.StandId))
+        {
+            var reason = $"이미 다른 기체가 스탠드를 점유 중입니다: {stand.StandId}";
+            EmitStandAssignmentRejected(flightNumber, standId, reason);
+            return new StandReassignResult(false, reason, null, 0);
+        }
+
+        if (!string.IsNullOrWhiteSpace(state.CurrentStandId) &&
+            _standsById.TryGetValue(state.CurrentStandId, out var previousStand))
+        {
+            EmitStandReleased(state, previousStand, "Manual");
+        }
+
+        ApplyStandAssignment(state, stand, "Manual");
+
+        if (state.Phase == FlightPhase.Landed)
+        {
+            StartTurnaround(state, _clock.CurrentTime);
+        }
+        else if (state.Phase == FlightPhase.TurnAround)
+        {
+            ProcessRotation(state);
+        }
+
+        return new StandReassignResult(true, null, stand.StandId, state.CurrentStandPenaltyMinutes);
+    }
+
     public BoardSnapshot GetBoardSnapshot()
     {
         var flights = new List<BoardFlightSnapshot>(_rotationStates.Count * 2);
@@ -237,16 +307,29 @@ public sealed class M0Simulation
                             SimEventField.FromNumber("delayMin", state.CurrentArrivalDelayMinutes),
                         });
 
-                        state.Phase = FlightPhase.TurnAround;
-                        EmitEvent("TurnAroundStarted", new[]
+                        if (!HasStandModel || TryAutoAssignStand(state))
                         {
-                            SimEventField.FromString("arrivalFlight", state.Plan.ArrivalFlightNumber),
-                            SimEventField.FromString("departureFlight", state.Plan.DepartureFlightNumber),
-                            SimEventField.FromString("aircraft", state.Plan.AircraftId),
-                            SimEventField.FromNumber("minimumTurnaroundMin", state.Plan.MinimumTurnaroundMinutes),
-                        });
+                            StartTurnaround(state, state.ActualArrivalTime);
+                            keepProcessing = true;
+                        }
+                    }
+
+                    break;
+
+                case FlightPhase.Landed:
+                    if (!HasStandModel)
+                    {
+                        StartTurnaround(state, state.ActualArrivalTime);
+                        keepProcessing = true;
+                        break;
+                    }
+
+                    if (TryAutoAssignStand(state))
+                    {
+                        StartTurnaround(state, _clock.CurrentTime);
                         keepProcessing = true;
                     }
+
                     break;
 
                 case FlightPhase.TurnAround:
@@ -264,6 +347,7 @@ public sealed class M0Simulation
                             SimEventField.FromString("slot", departureSlot.Value.ToString(@"hh\:mm")),
                             SimEventField.FromString("readyAt", state.ReadyForDepartureTime.ToString(@"hh\:mm")),
                             SimEventField.FromNumber("minimumTurnaroundMin", state.Plan.MinimumTurnaroundMinutes),
+                            SimEventField.FromNumber("penaltyMin", state.CurrentStandPenaltyMinutes),
                         });
                     }
 
@@ -275,9 +359,11 @@ public sealed class M0Simulation
                             SimEventField.FromString("flight", state.Plan.DepartureFlightNumber),
                             SimEventField.FromString("aircraft", state.Plan.AircraftId),
                             SimEventField.FromString("readyAt", state.ReadyForDepartureTime.ToString(@"hh\:mm")),
+                            SimEventField.FromNumber("penaltyMin", state.CurrentStandPenaltyMinutes),
                         });
                         keepProcessing = true;
                     }
+
                     break;
 
                 case FlightPhase.ReadyForDeparture:
@@ -307,11 +393,16 @@ public sealed class M0Simulation
                             SimEventField.FromString("runway", _scenario.RunwayId),
                             SimEventField.FromString("slot", departureSlot.Value.ToString(@"hh\:mm")),
                         });
+
+                        ReleaseStand(state, "Departure");
                     }
+
                     break;
             }
         }
     }
+
+    private bool HasStandModel => _standsById.Count > 0;
 
     private void EmitEvent(string type, IEnumerable<SimEventField> fields)
     {
@@ -342,6 +433,17 @@ public sealed class M0Simulation
             SimEventField.FromString("flight", flightNumber),
             SimEventField.FromString("runway", _scenario.RunwayId),
             SimEventField.FromString("slot", slotTime.ToString(@"hh\:mm")),
+            SimEventField.FromString("reason", rejectionReason),
+        });
+    }
+
+    private void EmitStandAssignmentRejected(string flightNumber, string standId, string rejectionReason)
+    {
+        EmitEvent("StandAssignmentRejected", new[]
+        {
+            SimEventField.FromString("level", "ERROR"),
+            SimEventField.FromString("flight", flightNumber),
+            SimEventField.FromString("stand", standId),
             SimEventField.FromString("reason", rejectionReason),
         });
     }
@@ -381,19 +483,16 @@ public sealed class M0Simulation
 
         if (IsArrivalFlight(state, flightNumber))
         {
-            var predictedReady = newSlotTime + TimeSpan.FromMinutes(state.CurrentArrivalDelayMinutes + state.Plan.MinimumTurnaroundMinutes);
+            var projectedReady = newSlotTime + TimeSpan.FromMinutes(state.CurrentArrivalDelayMinutes + GetProjectedTurnaroundPenaltyMinutes(state) + state.Plan.MinimumTurnaroundMinutes);
             var departureSlot = _slotTable.GetAssignedSlot(state.Plan.DepartureFlightNumber);
-            if (departureSlot.HasValue && departureSlot.Value < predictedReady)
+            if (departureSlot.HasValue && departureSlot.Value < projectedReady)
             {
                 return new ReassignmentEvaluation(false, "기체 연결 턴어라운드 최소 시간 위반입니다.", affectedFlights);
             }
         }
-        else
+        else if (newSlotTime < state.ReadyForDepartureTime)
         {
-            if (newSlotTime < state.ReadyForDepartureTime)
-            {
-                return new ReassignmentEvaluation(false, "기체 연결 턴어라운드 최소 시간 위반입니다.", affectedFlights);
-            }
+            return new ReassignmentEvaluation(false, "기체 연결 턴어라운드 최소 시간 위반입니다.", affectedFlights);
         }
 
         return new ReassignmentEvaluation(true, null, affectedFlights);
@@ -405,8 +504,9 @@ public sealed class M0Simulation
         var currentDepartureSlot = _slotTable.GetAssignedSlot(state.Plan.DepartureFlightNumber);
         var currentDepartureDelay = CalculateDepartureDelayMinutes(state.ReadyForDepartureTime, currentDepartureSlot);
 
-        TimeSpan previewArrivalSlot = state.AssignedArrivalSlotTime;
-        TimeSpan? previewDepartureSlot = currentDepartureSlot;
+        var previewArrivalSlot = state.AssignedArrivalSlotTime;
+        var previewDepartureSlot = currentDepartureSlot;
+        var projectedPenaltyMinutes = GetProjectedTurnaroundPenaltyMinutes(state);
 
         if (IsArrivalFlight(state, flightNumber))
         {
@@ -417,9 +517,8 @@ public sealed class M0Simulation
             previewDepartureSlot = newSlotTime;
         }
 
-        var previewReady = previewArrivalSlot + TimeSpan.FromMinutes(state.CurrentArrivalDelayMinutes + state.Plan.MinimumTurnaroundMinutes);
+        var previewReady = previewArrivalSlot + TimeSpan.FromMinutes(state.CurrentArrivalDelayMinutes + state.Plan.MinimumTurnaroundMinutes + projectedPenaltyMinutes);
         var previewDepartureDelay = CalculateDepartureDelayMinutes(previewReady, previewDepartureSlot);
-        var arrivalSlotDeltaMinutes = (int)(previewArrivalSlot - state.AssignedArrivalSlotTime).TotalMinutes;
 
         return new[]
         {
@@ -455,6 +554,7 @@ public sealed class M0Simulation
         {
             FlightPhase.Scheduled when delayMinutes >= 15 => $"도착 지연 +{delayMinutes}m",
             FlightPhase.Scheduled when delayMinutes > 0 => $"도착 지연 +{delayMinutes}m",
+            FlightPhase.Landed when HasStandModel && string.IsNullOrWhiteSpace(state.CurrentStandId) => "게이트 대기",
             FlightPhase.Scheduled => "도착 예정",
             _ => "도착 완료",
         };
@@ -513,6 +613,11 @@ public sealed class M0Simulation
 
     private static string? GetWaitingReason(FlightRotationState state, TimeSpan? departureSlot)
     {
+        if (state.Phase == FlightPhase.Landed && string.IsNullOrWhiteSpace(state.CurrentStandId))
+        {
+            return "게이트 대기";
+        }
+
         if (!departureSlot.HasValue)
         {
             return "출발 슬롯 대기";
@@ -533,6 +638,11 @@ public sealed class M0Simulation
             return null;
         }
 
+        if (state.Phase == FlightPhase.Landed && string.IsNullOrWhiteSpace(state.CurrentStandId))
+        {
+            return null;
+        }
+
         if (!departureSlot.HasValue)
         {
             return null;
@@ -546,6 +656,11 @@ public sealed class M0Simulation
         if (state.Phase == FlightPhase.Departed)
         {
             return BoardFlightVisualStatus.Done;
+        }
+
+        if (state.Phase == FlightPhase.Landed && waitingReason is not null)
+        {
+            return BoardFlightVisualStatus.Waiting;
         }
 
         if (waitingReason is not null && state.Phase == FlightPhase.ReadyForDeparture && !departureSlot.HasValue)
@@ -645,7 +760,231 @@ public sealed class M0Simulation
             SimEventField.FromString("slot", departureSlot.Value.ToString(@"hh\:mm")),
             SimEventField.FromString("readyAt", state.ReadyForDepartureTime.ToString(@"hh\:mm")),
             SimEventField.FromNumber("minimumTurnaroundMin", state.Plan.MinimumTurnaroundMinutes),
+            SimEventField.FromNumber("penaltyMin", state.CurrentStandPenaltyMinutes),
         });
+    }
+
+    private bool TryAutoAssignStand(FlightRotationState state)
+    {
+        if (!string.IsNullOrWhiteSpace(state.CurrentStandId))
+        {
+            return true;
+        }
+
+        var selection = SelectAutomaticStand(state);
+        if (selection is null)
+        {
+            if (!state.NoGateAvailableHoldEmitted)
+            {
+                state.NoGateAvailableHoldEmitted = true;
+                EmitEvent("TaxiHold", new[]
+                {
+                    SimEventField.FromString("flight", state.Plan.ArrivalFlightNumber),
+                    SimEventField.FromString("aircraft", state.Plan.AircraftId),
+                    SimEventField.FromString("reason", "NoGateAvailable"),
+                });
+            }
+
+            return false;
+        }
+
+        ApplyStandAssignment(state, selection.Stand, "Automatic");
+        state.NoGateAvailableHoldEmitted = false;
+        return true;
+    }
+
+    private void StartTurnaround(FlightRotationState state, TimeSpan startedAt)
+    {
+        if (state.TurnaroundStartedAt.HasValue)
+        {
+            return;
+        }
+
+        state.TurnaroundStartedAt = startedAt;
+        state.Phase = FlightPhase.TurnAround;
+        EmitEvent("TurnAroundStarted", BuildTurnaroundStartedFields(state));
+    }
+
+    private IEnumerable<SimEventField> BuildTurnaroundStartedFields(FlightRotationState state)
+    {
+        var fields = new List<SimEventField>
+        {
+            SimEventField.FromString("arrivalFlight", state.Plan.ArrivalFlightNumber),
+            SimEventField.FromString("departureFlight", state.Plan.DepartureFlightNumber),
+            SimEventField.FromString("aircraft", state.Plan.AircraftId),
+            SimEventField.FromNumber("minimumTurnaroundMin", state.Plan.MinimumTurnaroundMinutes),
+            SimEventField.FromNumber("penaltyMin", state.CurrentStandPenaltyMinutes),
+        };
+
+        if (!string.IsNullOrWhiteSpace(state.CurrentStandId))
+        {
+            fields.Add(SimEventField.FromString("stand", state.CurrentStandId));
+        }
+
+        if (state.CurrentStandType.HasValue)
+        {
+            fields.Add(SimEventField.FromString("standType", FormatStandType(state.CurrentStandType.Value)));
+        }
+
+        return fields;
+    }
+
+    private void ApplyStandAssignment(FlightRotationState state, StandDefinition stand, string mode)
+    {
+        var penaltyMinutes = GetStandPenaltyMinutes(state, stand);
+        state.PreferredStandId = stand.StandId;
+        state.CurrentStandId = stand.StandId;
+        state.CurrentStandType = stand.Type;
+        state.CurrentStandPenaltyMinutes = penaltyMinutes;
+        EmitStandAssigned(state, stand, penaltyMinutes, mode);
+    }
+
+    private void ReleaseStand(FlightRotationState state, string mode)
+    {
+        if (string.IsNullOrWhiteSpace(state.CurrentStandId) ||
+            !_standsById.TryGetValue(state.CurrentStandId, out var stand))
+        {
+            state.CurrentStandId = null;
+            state.CurrentStandType = null;
+            state.CurrentStandPenaltyMinutes = 0;
+            return;
+        }
+
+        EmitStandReleased(state, stand, mode);
+        state.CurrentStandId = null;
+        state.CurrentStandType = null;
+        state.CurrentStandPenaltyMinutes = 0;
+    }
+
+    private void EmitStandAssigned(FlightRotationState state, StandDefinition stand, int penaltyMinutes, string mode)
+    {
+        EmitEvent("StandAssigned", new[]
+        {
+            SimEventField.FromString("arrivalFlight", state.Plan.ArrivalFlightNumber),
+            SimEventField.FromString("departureFlight", state.Plan.DepartureFlightNumber),
+            SimEventField.FromString("aircraft", state.Plan.AircraftId),
+            SimEventField.FromString("stand", stand.StandId),
+            SimEventField.FromString("standType", FormatStandType(stand.Type)),
+            SimEventField.FromString("mode", mode),
+            SimEventField.FromNumber("penaltyMin", penaltyMinutes),
+        });
+    }
+
+    private void EmitStandReleased(FlightRotationState state, StandDefinition stand, string mode)
+    {
+        EmitEvent("StandReleased", new[]
+        {
+            SimEventField.FromString("arrivalFlight", state.Plan.ArrivalFlightNumber),
+            SimEventField.FromString("departureFlight", state.Plan.DepartureFlightNumber),
+            SimEventField.FromString("aircraft", state.Plan.AircraftId),
+            SimEventField.FromString("stand", stand.StandId),
+            SimEventField.FromString("standType", FormatStandType(stand.Type)),
+            SimEventField.FromString("mode", mode),
+            SimEventField.FromNumber("penaltyMin", state.CurrentStandPenaltyMinutes),
+        });
+    }
+
+    private StandSelection? SelectAutomaticStand(FlightRotationState state)
+    {
+        var freeStands = _scenario.Stands
+            .Where(stand => !IsStandOccupiedByAnother(state, stand.StandId))
+            .ToList();
+
+        if (freeStands.Count == 0)
+        {
+            return null;
+        }
+
+        if (!string.IsNullOrWhiteSpace(state.PreferredStandId))
+        {
+            var preferred = freeStands.SingleOrDefault(stand => string.Equals(stand.StandId, state.PreferredStandId, StringComparison.OrdinalIgnoreCase));
+            if (preferred is not null)
+            {
+                return new StandSelection(preferred, GetStandPenaltyMinutes(state, preferred));
+            }
+        }
+
+        return freeStands
+            .Select(stand => new StandSelection(stand, GetStandPenaltyMinutes(state, stand)))
+            .OrderBy(selection => selection.PenaltyMinutes)
+            .ThenBy(selection => GetStandPreferenceOrder(selection.Stand.Type))
+            .ThenBy(selection => selection.Stand.StandId, StringComparer.OrdinalIgnoreCase)
+            .First();
+    }
+
+    private bool IsStandOccupiedByAnother(FlightRotationState currentState, string standId)
+    {
+        return _rotationStates.Any(state =>
+            !ReferenceEquals(state, currentState) &&
+            !string.IsNullOrWhiteSpace(state.CurrentStandId) &&
+            string.Equals(state.CurrentStandId, standId, StringComparison.OrdinalIgnoreCase) &&
+            state.Phase != FlightPhase.Departed);
+    }
+
+    private int GetProjectedTurnaroundPenaltyMinutes(FlightRotationState state)
+    {
+        if (!HasStandModel)
+        {
+            return 0;
+        }
+
+        if (!string.IsNullOrWhiteSpace(state.CurrentStandId) && _standsById.TryGetValue(state.CurrentStandId, out var currentStand))
+        {
+            return GetStandPenaltyMinutes(state, currentStand);
+        }
+
+        if (!string.IsNullOrWhiteSpace(state.PreferredStandId) && _standsById.TryGetValue(state.PreferredStandId, out var preferredStand))
+        {
+            return GetStandPenaltyMinutes(state, preferredStand);
+        }
+
+        return _scenario.Stands.Count == 0
+            ? 0
+            : _scenario.Stands.Min(stand => GetStandPenaltyMinutes(state, stand));
+    }
+
+    private int GetStandPenaltyMinutes(FlightRotationState state, StandDefinition stand)
+    {
+        if (string.IsNullOrWhiteSpace(state.Plan.AircraftTypeId) ||
+            !_aircraftTypesById.TryGetValue(state.Plan.AircraftTypeId, out var aircraftType))
+        {
+            return 0;
+        }
+
+        if (aircraftType.SizeClass != AircraftSizeClass.Wide)
+        {
+            return 0;
+        }
+
+        return stand.Type switch
+        {
+            StandType.ContactDouble => 0,
+            StandType.ContactSingle => 15,
+            StandType.Remote => 10,
+            _ => 0,
+        };
+    }
+
+    private static int GetStandPreferenceOrder(StandType standType)
+    {
+        return standType switch
+        {
+            StandType.ContactSingle => 0,
+            StandType.ContactDouble => 1,
+            StandType.Remote => 2,
+            _ => 99,
+        };
+    }
+
+    private static string FormatStandType(StandType standType)
+    {
+        return standType switch
+        {
+            StandType.ContactSingle => "contact-single",
+            StandType.ContactDouble => "contact-double",
+            StandType.Remote => "remote",
+            _ => throw new ArgumentOutOfRangeException(nameof(standType), standType, "알 수 없는 스탠드 타입입니다."),
+        };
     }
 
     private sealed class ReassignmentEvaluation
@@ -662,5 +1001,18 @@ public sealed class M0Simulation
         public string? RejectionReason { get; }
 
         public IReadOnlyList<ReassignAffectedFlight> AffectedFlights { get; }
+    }
+
+    private sealed class StandSelection
+    {
+        public StandSelection(StandDefinition stand, int penaltyMinutes)
+        {
+            Stand = stand;
+            PenaltyMinutes = penaltyMinutes;
+        }
+
+        public StandDefinition Stand { get; }
+
+        public int PenaltyMinutes { get; }
     }
 }

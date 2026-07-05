@@ -52,7 +52,8 @@ public sealed class ReplayJsonStore : IReplayCommandSink
                 Enum.Parse<ReplayCommandType>(command.CommandType, ignoreCase: true),
                 command.FlightNumber,
                 string.IsNullOrWhiteSpace(command.NewSlotTime) ? null : ParseTime(command.NewSlotTime),
-                string.IsNullOrWhiteSpace(command.Speed) ? null : Enum.Parse<SimulationSpeed>(command.Speed, ignoreCase: true))),
+                string.IsNullOrWhiteSpace(command.Speed) ? null : Enum.Parse<SimulationSpeed>(command.Speed, ignoreCase: true),
+                command.StandId)),
             dto.Metadata is null
                 ? null
                 : new ReplaySessionMetadata(
@@ -81,6 +82,7 @@ public sealed class ReplayJsonStore : IReplayCommandSink
                 FlightNumber = command.FlightNumber,
                 NewSlotTime = command.NewSlotTime.HasValue ? FormatTime(command.NewSlotTime.Value) : null,
                 Speed = command.Speed?.ToString(),
+                StandId = command.StandId,
             }).ToList(),
         };
 
@@ -131,5 +133,7 @@ public sealed class ReplayJsonStore : IReplayCommandSink
         public string? NewSlotTime { get; set; }
 
         public string? Speed { get; set; }
+
+        public string? StandId { get; set; }
     }
 }

@@ -20,6 +20,8 @@
 {"t":"06:32:00","seq":1042,"type":"SlotAssigned","flight":"KE1201","runway":"RWY07","slot":"06:35"}
 {"t":"06:35:10","seq":1043,"type":"AircraftLanded","flight":"KE1201","runway":"RWY07","delayMin":3}
 {"t":"06:36:00","seq":1044,"type":"TaxiHold","flight":"KE1201","reason":"NoGateAvailable","at":"TWY-B2"}
+{"t":"06:36:00","seq":1045,"type":"StandAssigned","arrivalFlight":"KE1201","departureFlight":"KE1202","stand":"G3","standType":"contact-double","penaltyMin":0}
+{"t":"07:12:00","seq":1101,"type":"StandReleased","arrivalFlight":"KE1201","departureFlight":"KE1202","stand":"G3","standType":"contact-double","penaltyMin":0}
 ```
 
 규칙:
@@ -27,12 +29,14 @@
 - `t` 는 **시뮬 시간**(실시간 아님), `seq` 는 단조 증가 시퀀스.
 - 모든 상태 전이는 이벤트다: 슬롯 배정/변경, 착륙/이륙, 유도로 대기 시작/해제, 게이트 점유/해제, 턴어라운드 단계, 지연 이벤트 발생, 승객 탑승/버스 출발, 만족도 변동.
 - 대기(TaxiHold)에는 반드시 `reason` 을 넣는다 — "왜 안 움직이는가"는 UI와 QA 양쪽의 핵심 질문.
+- 게이트/스탠드 기능은 `StandAssigned` / `StandReleased` / `StandAssignmentRejected` 를 사용한다. 궁합 페널티가 있으면 관련 이벤트에 `penaltyMin` 을 기록한다.
 - 이벤트 타입/필드를 추가·변경하면 이 문서의 목록도 같은 변경에서 갱신한다.
 
 ## 결정성과 리플레이
 
 - Core 는 `ISimClock` + 시드 RNG만 사용한다 (`DateTime.Now`, 시드 없는 `Random` 금지).
 - 세션 시작 시 `logs/.../replay.json` 에 시드 + 시나리오 + 플레이어 입력 로그를 기록한다.
+- 플레이어 입력 로그에는 슬롯 재배정(`ReassignSlot`)뿐 아니라 스탠드 재배정(`ReassignStand`)도 포함된다.
 - `dotnet run --project tools/ReplayRunner -- <replay.json>` 으로 같은 하루를 헤드리스 재실행 → 같은 `sim.jsonl` 이 나와야 한다 (결정성 테스트가 이를 검증).
 - 버그 신고 = replay.json 첨부. 재현 논쟁이 없어진다.
 
