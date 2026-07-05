@@ -53,6 +53,7 @@ public partial class Main : Control
     private TimeSpan? _dragSlotTime;
     private string? _dragStandId;
     private string? _dragRejectionReason;
+    private bool _isRotationShiftDrag;
     private IReadOnlyList<BoardSlotPreview> _slotPreviews = Array.Empty<BoardSlotPreview>();
     private IReadOnlyList<StandReassignPreview> _standPreviews = Array.Empty<StandReassignPreview>();
     private string? _captureBoardPath;
@@ -133,6 +134,9 @@ public partial class Main : Control
         _slotBoard.StandDragStarted += BeginStandDrag;
         _slotBoard.StandDragMoved += UpdateStandDragPreview;
         _slotBoard.StandDragReleased += CommitStandDragIfPossible;
+        _slotBoard.RotationShiftDragStarted += BeginRotationShiftDrag;
+        _slotBoard.RotationShiftDragMoved += UpdateDragPreview;
+        _slotBoard.RotationShiftDragReleased += CommitRotationShiftIfPossible;
         _towerView.FlightSelected += SelectFlight;
 
         _metricsLabel.Text = "OTP --   만족 --   평판 대기";
@@ -317,6 +321,7 @@ public partial class Main : Control
         _dragFlightNumber = flightNumber;
         _dragSlotTime = null;
         _dragRejectionReason = null;
+        _isRotationShiftDrag = false;
         _slotPreviews = _session.BuildSlotPreviewMap(flightNumber);
         _selectedFlightNumber = flightNumber;
         RefreshViewsAndDetails();
@@ -333,8 +338,27 @@ public partial class Main : Control
         _dragSlotTime = null;
         _dragStandId = null;
         _dragRejectionReason = null;
+        _isRotationShiftDrag = false;
         _slotPreviews = Array.Empty<BoardSlotPreview>();
         _standPreviews = _session.BuildStandPreviewMap(flightNumber);
+        _selectedFlightNumber = flightNumber;
+        RefreshViewsAndDetails();
+    }
+
+    private void BeginRotationShiftDrag(string flightNumber)
+    {
+        if (_session is null)
+        {
+            return;
+        }
+
+        _dragFlightNumber = flightNumber;
+        _dragSlotTime = null;
+        _dragStandId = null;
+        _dragRejectionReason = null;
+        _isRotationShiftDrag = true;
+        _slotPreviews = _session.BuildRotationShiftPreviewMap(flightNumber);
+        _standPreviews = Array.Empty<StandReassignPreview>();
         _selectedFlightNumber = flightNumber;
         RefreshViewsAndDetails();
     }
@@ -396,6 +420,40 @@ public partial class Main : Control
         {
             ShowDragTooltip(result.RejectionReason ?? "재배정이 거부되었습니다.");
             PushUiToast(result.RejectionReason ?? "재배정이 거부되었습니다.", isError: true);
+        }
+
+        _selectedFlightNumber = _dragFlightNumber;
+        ClearDragState(clearTooltip: result.Applied);
+        RefreshViewsAndDetails();
+    }
+
+    private void CommitRotationShiftIfPossible(TimeSpan? slotTime)
+    {
+        if (_session is null || string.IsNullOrWhiteSpace(_dragFlightNumber) || !slotTime.HasValue)
+        {
+            ClearDragState();
+            RefreshViewsAndDetails();
+            return;
+        }
+
+        var preview = _slotPreviews.FirstOrDefault(item => item.SlotTime == slotTime.Value);
+        if (preview is null || !preview.CanApply)
+        {
+            ShowDragTooltip(preview?.RejectionReason ?? "이 위치로 로테이션을 이동할 수 없습니다.");
+            ClearDragState(clearTooltip: false);
+            RefreshViewsAndDetails();
+            return;
+        }
+
+        var result = _session.ApplyShiftRotationToArrivalSlot(_dragFlightNumber, slotTime.Value);
+        if (result.Applied)
+        {
+            PushUiToast($"로테이션 시프트 완료: {_dragFlightNumber} → {slotTime.Value:hh\\:mm}", isError: false);
+        }
+        else
+        {
+            ShowDragTooltip(result.RejectionReason ?? "로테이션 시프트가 거부되었습니다.");
+            PushUiToast(result.RejectionReason ?? "로테이션 시프트가 거부되었습니다.", isError: true);
         }
 
         _selectedFlightNumber = _dragFlightNumber;
@@ -577,9 +635,10 @@ public partial class Main : Control
             .Select(flight => $"{flight.FlightNumber} {(flight.DelayDeltaMinutes > 0 ? "+" : string.Empty)}{flight.DelayDeltaMinutes}m / 예상 {flight.PredictedDelayMinutes}m")
             .ToArray();
 
+        var actionText = _isRotationShiftDrag ? "시프트 가능" : "배치 가능";
         return affected.Length == 0
-            ? $"배치 가능: {_dragSlotTime.Value:hh\\:mm} (영향 편 없음)"
-            : $"배치 가능: {_dragSlotTime.Value:hh\\:mm}\n{string.Join("\n", affected)}";
+            ? $"{actionText}: {_dragSlotTime.Value:hh\\:mm} (영향 편 없음)"
+            : $"{actionText}: {_dragSlotTime.Value:hh\\:mm}\n{string.Join("\n", affected)}";
     }
 
     private void ConsumeRecords(IReadOnlyList<SimEventRecord> records)
@@ -714,6 +773,7 @@ public partial class Main : Control
         _dragSlotTime = null;
         _dragStandId = null;
         _dragRejectionReason = null;
+        _isRotationShiftDrag = false;
         _slotPreviews = Array.Empty<BoardSlotPreview>();
         _standPreviews = Array.Empty<StandReassignPreview>();
         if (clearTooltip)

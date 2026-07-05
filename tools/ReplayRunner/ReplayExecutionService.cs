@@ -111,6 +111,14 @@ public sealed class ReplayExecutionService
 
                 simulation.ReassignStand(command.FlightNumber!, command.StandId);
                 return currentSpeed;
+            case ReplayCommandType.ShiftRotation:
+                if (string.IsNullOrWhiteSpace(command.RotationId) || !command.DeltaMinutes.HasValue)
+                {
+                    throw new InvalidOperationException("ShiftRotation 명령에는 rotationId 와 deltaMinutes 가 필요합니다.");
+                }
+
+                simulation.ShiftRotation(command.RotationId, command.DeltaMinutes.Value);
+                return currentSpeed;
             case ReplayCommandType.SetSpeed:
                 if (!command.Speed.HasValue)
                 {

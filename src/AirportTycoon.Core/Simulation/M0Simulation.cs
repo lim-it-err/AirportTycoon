@@ -161,6 +161,59 @@ public sealed class M0Simulation
         return new ReassignResult(true, null, evaluation.AffectedFlights);
     }
 
+    public ReassignPreview PreviewShiftRotation(string rotationId, int deltaMinutes)
+    {
+        var rotationState = FindRotationStateByRotationId(rotationId);
+        var evaluation = EvaluateRotationShift(rotationState, deltaMinutes);
+        return new ReassignPreview(evaluation.CanApply, evaluation.RejectionReason, evaluation.AffectedFlights);
+    }
+
+    public ReassignResult ShiftRotation(string rotationId, int deltaMinutes)
+    {
+        _replayCommandSink?.Record(new ReplayCommand(_clock.CurrentTime, ReplayCommandType.ShiftRotation, rotationId: rotationId, deltaMinutes: deltaMinutes));
+
+        var rotationState = FindRotationStateByRotationId(rotationId);
+        var evaluation = EvaluateRotationShift(rotationState, deltaMinutes);
+        if (!evaluation.CanApply)
+        {
+            EmitRotationShiftRejected(rotationState, deltaMinutes, evaluation.RejectionReason ?? "로테이션 시프트가 거부되었습니다.");
+            return new ReassignResult(false, evaluation.RejectionReason, evaluation.AffectedFlights);
+        }
+
+        var delta = TimeSpan.FromMinutes(deltaMinutes);
+        var newArrivalSlot = rotationState.AssignedArrivalSlotTime + delta;
+        var currentDepartureSlot = _slotTable.GetAssignedSlot(rotationState.Plan.DepartureFlightNumber);
+        var newDepartureSlot = currentDepartureSlot!.Value + delta;
+
+        if (!_slotTable.TryReassignPair(
+            rotationState.Plan.ArrivalFlightNumber,
+            newArrivalSlot,
+            rotationState.Plan.DepartureFlightNumber,
+            newDepartureSlot,
+            _clock.CurrentTime,
+            out var rejectionReason))
+        {
+            EmitRotationShiftRejected(rotationState, deltaMinutes, rejectionReason ?? "로테이션 시프트가 거부되었습니다.");
+            return new ReassignResult(false, rejectionReason, evaluation.AffectedFlights);
+        }
+
+        rotationState.AssignedArrivalSlotTime = newArrivalSlot;
+        rotationState.TurnaroundWarningEmitted = false;
+        TryEmitPredictedTurnaroundWarning(rotationState);
+
+        EmitEvent("RotationShifted", new[]
+        {
+            SimEventField.FromString("rotationId", rotationState.Plan.RotationId),
+            SimEventField.FromString("arrivalFlight", rotationState.Plan.ArrivalFlightNumber),
+            SimEventField.FromString("departureFlight", rotationState.Plan.DepartureFlightNumber),
+            SimEventField.FromNumber("deltaMinutes", deltaMinutes),
+            SimEventField.FromString("arrivalSlot", newArrivalSlot.ToString(@"hh\:mm")),
+            SimEventField.FromString("departureSlot", newDepartureSlot.ToString(@"hh\:mm")),
+        });
+
+        return new ReassignResult(true, null, evaluation.AffectedFlights);
+    }
+
     public StandReassignResult ReassignStand(string flightNumber, string standId)
     {
         _replayCommandSink?.Record(new ReplayCommand(_clock.CurrentTime, ReplayCommandType.ReassignStand, flightNumber, standId: standId));
@@ -742,6 +795,19 @@ public sealed class M0Simulation
         });
     }
 
+    private void EmitRotationShiftRejected(FlightRotationState state, int deltaMinutes, string rejectionReason)
+    {
+        EmitEvent("RotationShiftRejected", new[]
+        {
+            SimEventField.FromString("level", "ERROR"),
+            SimEventField.FromString("rotationId", state.Plan.RotationId),
+            SimEventField.FromString("arrivalFlight", state.Plan.ArrivalFlightNumber),
+            SimEventField.FromString("departureFlight", state.Plan.DepartureFlightNumber),
+            SimEventField.FromNumber("deltaMinutes", deltaMinutes),
+            SimEventField.FromString("reason", rejectionReason),
+        });
+    }
+
     private void EmitStandAssignmentRejected(string flightNumber, string standId, string rejectionReason)
     {
         EmitEvent("StandAssignmentRejected", new[]
@@ -777,6 +843,19 @@ public sealed class M0Simulation
         return rotationState;
     }
 
+    private FlightRotationState FindRotationStateByRotationId(string rotationId)
+    {
+        var rotationState = _rotationStates.SingleOrDefault(state =>
+            string.Equals(state.Plan.RotationId, rotationId, StringComparison.OrdinalIgnoreCase));
+
+        if (rotationState is null)
+        {
+            throw new InvalidOperationException($"알 수 없는 로테이션입니다: {rotationId}");
+        }
+
+        return rotationState;
+    }
+
     private static bool IsArrivalFlight(FlightRotationState state, string flightNumber)
     {
         return string.Equals(state.Plan.ArrivalFlightNumber, flightNumber, StringComparison.OrdinalIgnoreCase);
@@ -798,6 +877,12 @@ public sealed class M0Simulation
 
         if (IsArrivalFlight(state, flightNumber))
         {
+            var arrivalLowerBound = Max(_clock.CurrentTime, state.ActualArrivalTime);
+            if (newSlotTime < arrivalLowerBound)
+            {
+                return new ReassignmentEvaluation(false, "도착 슬롯은 현재 시각 또는 실제 ETA보다 앞당길 수 없습니다.", affectedFlights);
+            }
+
             var projectedReady = newSlotTime + TimeSpan.FromMinutes(state.CurrentArrivalDelayMinutes + GetProjectedTurnaroundPenaltyMinutes(state) + state.Plan.MinimumTurnaroundMinutes);
             var departureSlot = _slotTable.GetAssignedSlot(state.Plan.DepartureFlightNumber);
             if (departureSlot.HasValue && departureSlot.Value < projectedReady)
@@ -808,6 +893,67 @@ public sealed class M0Simulation
         else if (newSlotTime < GetOperationalReadyForDepartureTime(state))
         {
             return new ReassignmentEvaluation(false, "기체 연결 턴어라운드 최소 시간 위반입니다.", affectedFlights);
+        }
+
+        return new ReassignmentEvaluation(true, null, affectedFlights);
+    }
+
+    private ReassignmentEvaluation EvaluateRotationShift(FlightRotationState state, int deltaMinutes)
+    {
+        var affectedFlights = BuildShiftAffectedFlights(state, deltaMinutes);
+        if (deltaMinutes % 5 != 0)
+        {
+            return new ReassignmentEvaluation(false, "로테이션 시프트는 5분 단위여야 합니다.", affectedFlights);
+        }
+
+        if (HasStandOccupancyStarted(state))
+        {
+            return new ReassignmentEvaluation(false, "이미 점유가 시작된 로테이션은 시프트할 수 없습니다.", affectedFlights);
+        }
+
+        if (state.Phase != FlightPhase.Scheduled)
+        {
+            return new ReassignmentEvaluation(false, "이미 착륙한 로테이션은 시프트할 수 없습니다.", affectedFlights);
+        }
+
+        var currentDepartureSlot = _slotTable.GetAssignedSlot(state.Plan.DepartureFlightNumber);
+        if (!currentDepartureSlot.HasValue)
+        {
+            return new ReassignmentEvaluation(false, "출발 슬롯이 없는 로테이션은 시프트할 수 없습니다.", affectedFlights);
+        }
+
+        var delta = TimeSpan.FromMinutes(deltaMinutes);
+        var newArrivalSlot = state.AssignedArrivalSlotTime + delta;
+        var newDepartureSlot = currentDepartureSlot.Value + delta;
+        if (newArrivalSlot < TimeSpan.Zero || newDepartureSlot < TimeSpan.Zero)
+        {
+            return new ReassignmentEvaluation(false, "시나리오 시작 전 슬롯으로는 시프트할 수 없습니다.", affectedFlights);
+        }
+
+        if (newArrivalSlot > _scenario.EndTime || newDepartureSlot > _scenario.EndTime)
+        {
+            return new ReassignmentEvaluation(false, "커퓨 또는 시나리오 종료 시각 이후 슬롯입니다.", affectedFlights);
+        }
+
+        var arrivalLowerBound = Max(_clock.CurrentTime, state.ActualArrivalTime);
+        if (newArrivalSlot < arrivalLowerBound)
+        {
+            return new ReassignmentEvaluation(false, "도착 슬롯은 현재 시각 또는 실제 ETA보다 앞당길 수 없습니다.", affectedFlights);
+        }
+
+        if (!_slotTable.CanReassignPair(
+            state.Plan.ArrivalFlightNumber,
+            newArrivalSlot,
+            state.Plan.DepartureFlightNumber,
+            newDepartureSlot,
+            out var rejectionReason))
+        {
+            return new ReassignmentEvaluation(false, rejectionReason, affectedFlights);
+        }
+
+        if (WouldOverlapShiftedStandPlan(state, newArrivalSlot, newDepartureSlot))
+        {
+            return new ReassignmentEvaluation(false, "PlannedOverlap", affectedFlights);
         }
 
         return new ReassignmentEvaluation(true, null, affectedFlights);
@@ -848,6 +994,29 @@ public sealed class M0Simulation
         };
     }
 
+    private IReadOnlyList<ReassignAffectedFlight> BuildShiftAffectedFlights(FlightRotationState state, int deltaMinutes)
+    {
+        var currentDepartureSlot = _slotTable.GetAssignedSlot(state.Plan.DepartureFlightNumber);
+        var currentDepartureDelay = CalculateDepartureDelayMinutes(GetOperationalReadyForDepartureTime(state), currentDepartureSlot);
+        var delta = TimeSpan.FromMinutes(deltaMinutes);
+        var previewArrivalSlot = state.AssignedArrivalSlotTime + delta;
+        var previewDepartureSlot = currentDepartureSlot.HasValue ? currentDepartureSlot.Value + delta : (TimeSpan?)null;
+        var previewReady = previewArrivalSlot + TimeSpan.FromMinutes(state.CurrentArrivalDelayMinutes + state.Plan.MinimumTurnaroundMinutes + GetProjectedTurnaroundPenaltyMinutes(state));
+        var previewDepartureDelay = CalculateDepartureDelayMinutes(previewReady, previewDepartureSlot);
+
+        return new[]
+        {
+            new ReassignAffectedFlight(
+                state.Plan.ArrivalFlightNumber,
+                deltaMinutes,
+                state.CurrentArrivalDelayMinutes),
+            new ReassignAffectedFlight(
+                state.Plan.DepartureFlightNumber,
+                deltaMinutes + previewDepartureDelay - currentDepartureDelay,
+                previewDepartureDelay),
+        };
+    }
+
     private static int CalculateDepartureDelayMinutes(TimeSpan readyForDepartureTime, TimeSpan? departureSlot)
     {
         if (!departureSlot.HasValue)
@@ -856,6 +1025,11 @@ public sealed class M0Simulation
         }
 
         return Math.Max(0, (int)(readyForDepartureTime - departureSlot.Value).TotalMinutes);
+    }
+
+    private static TimeSpan Max(TimeSpan left, TimeSpan right)
+    {
+        return left > right ? left : right;
     }
 
     private BoardFlightSnapshot BuildArrivalSnapshot(FlightRotationState state)
@@ -1327,10 +1501,39 @@ public sealed class M0Simulation
             target.Overlaps(GetBufferedStandPlanWindow(state)));
     }
 
+    private bool WouldOverlapShiftedStandPlan(FlightRotationState currentState, TimeSpan shiftedArrivalSlot, TimeSpan shiftedDepartureSlot)
+    {
+        var standId = currentState.CurrentStandId ?? currentState.PreferredStandId;
+        if (string.IsNullOrWhiteSpace(standId))
+        {
+            return false;
+        }
+
+        var target = GetBufferedShiftedStandPlanWindow(currentState, shiftedArrivalSlot, shiftedDepartureSlot);
+        return _rotationStates.Any(state =>
+            !ReferenceEquals(state, currentState) &&
+            string.Equals(state.CurrentStandId ?? state.PreferredStandId, standId, StringComparison.OrdinalIgnoreCase) &&
+            state.Phase != FlightPhase.Departed &&
+            target.Overlaps(GetBufferedStandPlanWindow(state)));
+    }
+
     private StandPlanWindow GetBufferedStandPlanWindow(FlightRotationState state)
     {
         var window = GetForecastStandWindow(state);
         return new StandPlanWindow(window.Start, window.End + StandPlanBuffer);
+    }
+
+    private StandPlanWindow GetBufferedShiftedStandPlanWindow(FlightRotationState state, TimeSpan shiftedArrivalSlot, TimeSpan shiftedDepartureSlot)
+    {
+        var start = shiftedArrivalSlot + TimeSpan.FromMinutes(state.CurrentArrivalDelayMinutes);
+        var readyAt = start + TimeSpan.FromMinutes(state.Plan.MinimumTurnaroundMinutes + GetProjectedTurnaroundPenaltyMinutes(state));
+        var end = shiftedDepartureSlot > readyAt ? shiftedDepartureSlot : readyAt;
+        if (end <= start)
+        {
+            end = start + TimeSpan.FromMinutes(1);
+        }
+
+        return new StandPlanWindow(start, end + StandPlanBuffer);
     }
 
     private StandPlanWindow GetForecastStandWindow(FlightRotationState state)

@@ -4,5 +4,6 @@ public enum ReplayCommandType
 {
     ReassignSlot,
     ReassignStand,
+    ShiftRotation,
     SetSpeed,
 }

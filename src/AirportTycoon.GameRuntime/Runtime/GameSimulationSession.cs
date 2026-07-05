@@ -152,6 +152,27 @@ public sealed class GameSimulationSession : IDisposable
         return _simulation.ReassignSlot(flightNumber, slotTime);
     }
 
+    public ReassignPreview PreviewShiftRotation(string rotationId, int deltaMinutes)
+    {
+        return _simulation.PreviewShiftRotation(rotationId, deltaMinutes);
+    }
+
+    public ReassignResult ApplyShiftRotation(string rotationId, int deltaMinutes)
+    {
+        return _simulation.ShiftRotation(rotationId, deltaMinutes);
+    }
+
+    public ReassignResult ApplyShiftRotationToArrivalSlot(string flightNumber, TimeSpan arrivalSlotTime)
+    {
+        var snapshot = _simulation.GetBoardSnapshot();
+        var selectedFlight = snapshot.Flights.First(flight => string.Equals(flight.FlightNumber, flightNumber, StringComparison.OrdinalIgnoreCase));
+        var currentArrival = snapshot.Flights.First(flight =>
+            string.Equals(flight.RotationId, selectedFlight.RotationId, StringComparison.OrdinalIgnoreCase) &&
+            flight.OperationType == RunwayOperationType.Arrival);
+        var deltaMinutes = (int)(arrivalSlotTime - currentArrival.SlotTime).TotalMinutes;
+        return _simulation.ShiftRotation(selectedFlight.RotationId, deltaMinutes);
+    }
+
     public StandReassignResult ApplyStandReassign(string flightNumber, string standId)
     {
         return _simulation.ReassignStand(flightNumber, standId);
@@ -163,6 +184,24 @@ public sealed class GameSimulationSession : IDisposable
         for (var slot = _scenario.StartTime; slot <= _scenario.EndTime; slot += TimeSpan.FromMinutes(5))
         {
             var preview = _simulation.PreviewReassign(flightNumber, slot);
+            previews.Add(new BoardSlotPreview(slot, preview.CanApply, preview.RejectionReason, preview.AffectedFlights));
+        }
+
+        return previews;
+    }
+
+    public IReadOnlyList<BoardSlotPreview> BuildRotationShiftPreviewMap(string flightNumber)
+    {
+        var snapshot = _simulation.GetBoardSnapshot();
+        var selectedFlight = snapshot.Flights.First(flight => string.Equals(flight.FlightNumber, flightNumber, StringComparison.OrdinalIgnoreCase));
+        var currentArrival = snapshot.Flights.First(flight =>
+            string.Equals(flight.RotationId, selectedFlight.RotationId, StringComparison.OrdinalIgnoreCase) &&
+            flight.OperationType == RunwayOperationType.Arrival);
+        var previews = new List<BoardSlotPreview>();
+        for (var slot = _scenario.StartTime; slot <= _scenario.EndTime; slot += TimeSpan.FromMinutes(5))
+        {
+            var deltaMinutes = (int)(slot - currentArrival.SlotTime).TotalMinutes;
+            var preview = _simulation.PreviewShiftRotation(selectedFlight.RotationId, deltaMinutes);
             previews.Add(new BoardSlotPreview(slot, preview.CanApply, preview.RejectionReason, preview.AffectedFlights));
         }
 

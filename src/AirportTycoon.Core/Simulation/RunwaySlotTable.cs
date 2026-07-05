@@ -60,6 +60,38 @@ public sealed class RunwaySlotTable
         return true;
     }
 
+    public bool TryReassignPair(
+        string firstFlightNumber,
+        TimeSpan firstNewSlotTime,
+        string secondFlightNumber,
+        TimeSpan secondNewSlotTime,
+        TimeSpan eventTime,
+        out string? rejectionReason)
+    {
+        EnsureSlotAligned(firstNewSlotTime);
+        EnsureSlotAligned(secondNewSlotTime);
+
+        if (!CanReassignPair(firstFlightNumber, firstNewSlotTime, secondFlightNumber, secondNewSlotTime, out rejectionReason))
+        {
+            EmitSlotAssignmentRejected(eventTime, firstFlightNumber, firstNewSlotTime, rejectionReason!);
+            return false;
+        }
+
+        var firstExisting = _assignmentsByFlight[firstFlightNumber];
+        var secondExisting = _assignmentsByFlight[secondFlightNumber];
+        _assignmentsByTime.Remove(firstExisting.SlotTime);
+        _assignmentsByTime.Remove(secondExisting.SlotTime);
+
+        var firstReplacement = new RunwaySlotAssignment(_runwayId, firstFlightNumber, firstNewSlotTime, firstExisting.OperationType);
+        var secondReplacement = new RunwaySlotAssignment(_runwayId, secondFlightNumber, secondNewSlotTime, secondExisting.OperationType);
+        _assignmentsByTime[firstNewSlotTime] = firstReplacement;
+        _assignmentsByTime[secondNewSlotTime] = secondReplacement;
+        _assignmentsByFlight[firstFlightNumber] = firstReplacement;
+        _assignmentsByFlight[secondFlightNumber] = secondReplacement;
+        rejectionReason = null;
+        return true;
+    }
+
     public bool CanReassign(string flightNumber, TimeSpan newSlotTime, out string? rejectionReason)
     {
         EnsureSlotAligned(newSlotTime);
@@ -74,6 +106,44 @@ public sealed class RunwaySlotTable
             !string.Equals(occupyingAssignment.FlightNumber, flightNumber, StringComparison.OrdinalIgnoreCase))
         {
             rejectionReason = $"이미 {occupyingAssignment.FlightNumber} 편이 새 슬롯을 점유 중입니다.";
+            return false;
+        }
+
+        rejectionReason = null;
+        return true;
+    }
+
+    public bool CanReassignPair(
+        string firstFlightNumber,
+        TimeSpan firstNewSlotTime,
+        string secondFlightNumber,
+        TimeSpan secondNewSlotTime,
+        out string? rejectionReason)
+    {
+        EnsureSlotAligned(firstNewSlotTime);
+        EnsureSlotAligned(secondNewSlotTime);
+
+        if (firstNewSlotTime == secondNewSlotTime)
+        {
+            rejectionReason = "도착/출발 슬롯 목적지가 같습니다.";
+            return false;
+        }
+
+        if (!_assignmentsByFlight.ContainsKey(firstFlightNumber) || !_assignmentsByFlight.ContainsKey(secondFlightNumber))
+        {
+            rejectionReason = "기존 슬롯 배정이 없습니다.";
+            return false;
+        }
+
+        if (IsOccupiedByOther(firstNewSlotTime, firstFlightNumber, secondFlightNumber, out var firstOccupier))
+        {
+            rejectionReason = $"이미 {firstOccupier} 편이 도착 슬롯 목적지를 점유 중입니다.";
+            return false;
+        }
+
+        if (IsOccupiedByOther(secondNewSlotTime, firstFlightNumber, secondFlightNumber, out var secondOccupier))
+        {
+            rejectionReason = $"이미 {secondOccupier} 편이 출발 슬롯 목적지를 점유 중입니다.";
             return false;
         }
 
@@ -106,6 +176,20 @@ public sealed class RunwaySlotTable
         {
             throw new ArgumentOutOfRangeException(nameof(slotTime), "활주로 슬롯은 5분 단위여야 합니다.");
         }
+    }
+
+    private bool IsOccupiedByOther(TimeSpan slotTime, string firstFlightNumber, string secondFlightNumber, out string? occupyingFlightNumber)
+    {
+        if (_assignmentsByTime.TryGetValue(slotTime, out var occupyingAssignment) &&
+            !string.Equals(occupyingAssignment.FlightNumber, firstFlightNumber, StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(occupyingAssignment.FlightNumber, secondFlightNumber, StringComparison.OrdinalIgnoreCase))
+        {
+            occupyingFlightNumber = occupyingAssignment.FlightNumber;
+            return true;
+        }
+
+        occupyingFlightNumber = null;
+        return false;
     }
 
     private void EmitSlotAssignmentRejected(TimeSpan eventTime, string flightNumber, TimeSpan slotTime, string rejectionReason)

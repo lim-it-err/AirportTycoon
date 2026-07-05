@@ -45,6 +45,9 @@ public partial class SlotBoardControl : Control
     public event Action<string>? StandDragStarted;
     public event Action<string?, Vector2>? StandDragMoved;
     public event Action<string?>? StandDragReleased;
+    public event Action<string>? RotationShiftDragStarted;
+    public event Action<TimeSpan?, Vector2>? RotationShiftDragMoved;
+    public event Action<TimeSpan?>? RotationShiftDragReleased;
 
     public int GetRecommendedScrollX(TimeSpan time, float viewportWidth)
     {
@@ -216,7 +219,20 @@ public partial class SlotBoardControl : Control
             {
                 DragStarted?.Invoke(_pressedFlightNumber);
             }
-            else if (_pressedDragKind is DragKind.Stand or DragKind.WaitingTray)
+            else if (_pressedDragKind == DragKind.Stand)
+            {
+                var delta = position - _pressPosition;
+                if (Math.Abs(delta.X) >= Math.Abs(delta.Y))
+                {
+                    _pressedDragKind = DragKind.RotationShift;
+                    RotationShiftDragStarted?.Invoke(_pressedFlightNumber);
+                }
+                else
+                {
+                    StandDragStarted?.Invoke(_pressedFlightNumber);
+                }
+            }
+            else if (_pressedDragKind == DragKind.WaitingTray)
             {
                 StandDragStarted?.Invoke(_pressedFlightNumber);
             }
@@ -225,6 +241,10 @@ public partial class SlotBoardControl : Control
         if (_pressedDragKind == DragKind.Slot)
         {
             DragMoved?.Invoke(GetSlotAtPosition(position), position);
+        }
+        else if (_pressedDragKind == DragKind.RotationShift)
+        {
+            RotationShiftDragMoved?.Invoke(GetSlotAtPosition(position), position);
         }
         else if (_pressedDragKind is DragKind.Stand or DragKind.WaitingTray)
         {
@@ -239,6 +259,10 @@ public partial class SlotBoardControl : Control
             if (_pressedDragKind == DragKind.Slot)
             {
                 DragReleased?.Invoke(GetSlotAtPosition(position));
+            }
+            else if (_pressedDragKind == DragKind.RotationShift)
+            {
+                RotationShiftDragReleased?.Invoke(GetSlotAtPosition(position));
             }
             else if (_pressedDragKind is DragKind.Stand or DragKind.WaitingTray)
             {
@@ -911,6 +935,7 @@ public partial class SlotBoardControl : Control
         Slot,
         Stand,
         WaitingTray,
+        RotationShift,
     }
 }
 

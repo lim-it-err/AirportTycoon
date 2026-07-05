@@ -1,0 +1,32 @@
+{
+  "scenarioId": "tkt-027-shift-before",
+  "runwayId": "RWY07",
+  "startTime": "06:00",
+  "endTime": "08:00",
+  "stands": [
+    { "standId": "G1", "type": "contact-single" }
+  ],
+  "rotations": [
+    {
+      "rotationId": "ROT-SHIFT-1",
+      "aircraftId": "HL2701",
+      "aircraftType": "B738",
+      "arrivalFlightNumber": "AT2701",
+      "departureFlightNumber": "AT2702",
+      "arrivalSlotTime": "06:00",
+      "departureSlotTime": "06:40",
+      "minimumTurnaroundMinutes": 35,
+      "plannedArrivalDelayMinutes": 20
+    },
+    {
+      "rotationId": "ROT-SHIFT-2",
+      "aircraftId": "HL2702",
+      "aircraftType": "B738",
+      "arrivalFlightNumber": "AT2711",
+      "departureFlightNumber": "AT2712",
+      "arrivalSlotTime": "06:45",
+      "departureSlotTime": "07:25",
+      "minimumTurnaroundMinutes": 35
+    }
+  ]
+}
