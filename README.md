@@ -45,3 +45,14 @@ $env:GODOT_BIN = "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\GodotEngine.GodotE
 성공 시 Godot 부팅 과정에서 저장소 루트의 `logs/session-*/sim.jsonl` 에 시뮬 이벤트가 기록된다.
 
 리플레이는 `logs/session-*/replay.json` 을 기준으로 재실행한다. `dotnet run --project tools/ReplayRunner -- <replay.json>` 을 실행하면 동일한 시드·시나리오·재배정 명령 로그로 헤드리스 재생을 수행하고, replay 폴더 아래 `replay-output/sim.jsonl` 을 다시 생성한다.
+
+## Windows EXE 빌드
+
+```powershell
+.\tools\build-exe.ps1
+```
+
+- 산출물: `build/AirportTycoon-v<VERSION>/AirportTycoon.exe`
+- 동봉 파일: `VERSION`, `data/` (시나리오·기종·공항 레이아웃)
+- 실행 로그: 개발 실행은 저장소 루트 `logs/`, 배포 EXE는 Godot 사용자 데이터 경로 `user://logs/`
+- 스크립트는 `dotnet publish` + Godot export + EXE 직접 부팅 스모크까지 한 번에 수행한다.

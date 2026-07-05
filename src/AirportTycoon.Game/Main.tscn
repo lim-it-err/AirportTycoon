@@ -105,6 +105,29 @@ toggle_mode = true
 button_pressed = true
 text = "보드"
 
+[node name="BoardZoomButtons" type="HBoxContainer" parent="HudMargin/HudVBox/TopBar"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="Zoom15Button" type="Button" parent="HudMargin/HudVBox/TopBar/BoardZoomButtons"]
+custom_minimum_size = Vector2(58, 34)
+layout_mode = 2
+toggle_mode = true
+text = "1.5h"
+
+[node name="Zoom30Button" type="Button" parent="HudMargin/HudVBox/TopBar/BoardZoomButtons"]
+custom_minimum_size = Vector2(52, 34)
+layout_mode = 2
+toggle_mode = true
+button_pressed = true
+text = "3h"
+
+[node name="Zoom60Button" type="Button" parent="HudMargin/HudVBox/TopBar/BoardZoomButtons"]
+custom_minimum_size = Vector2(52, 34)
+layout_mode = 2
+toggle_mode = true
+text = "6h"
+
 [node name="ViewLabel" type="Label" parent="HudMargin/HudVBox/TopBar"]
 layout_mode = 2
 text = "[보드]"
@@ -150,6 +173,24 @@ anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 script = ExtResource("3_qp6kc")
+
+[node name="ToastOverlay" type="Control" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/ViewStack"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+
+[node name="ToastContainer" type="VBoxContainer" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/ViewStack/ToastOverlay"]
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -296.0
+offset_top = 18.0
+offset_right = -18.0
+offset_bottom = 198.0
+theme_override_constants/separation = 8
 
 [node name="DetailPanel" type="PanelContainer" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit"]
 custom_minimum_size = Vector2(320, 0)
@@ -227,17 +268,6 @@ text = "재배정 프리뷰"
 layout_mode = 2
 text = "드래그를 시작하면 영향 편 델타가 여기에 표시됩니다."
 autowrap_mode = 3
-
-[node name="ToastContainer" type="VBoxContainer" parent="."]
-layout_mode = 1
-anchors_preset = 1
-anchor_left = 1.0
-anchor_right = 1.0
-offset_left = -304.0
-offset_top = 86.0
-offset_right = -24.0
-offset_bottom = 286.0
-theme_override_constants/separation = 8
 
 [node name="DragTooltipPanel" type="PanelContainer" parent="."]
 visible = false

@@ -139,7 +139,8 @@ public sealed class GameSimulationSessionTests
                 scenePath: "res://Main.tscn",
                 version: "0.3.0-dev",
                 seed: 20260705,
-                initialSpeed: SimulationSpeed.OneX);
+                initialSpeed: SimulationSpeed.OneX,
+                allowLegacyPostOccupancyStandReassign: true);
 
             using var session = new GameSimulationSession(options);
             var layout = AirportLayoutLoader.Load(Path.Combine(repositoryRoot, "data", "airports", "gmp-layout.json"), session.Scenario);

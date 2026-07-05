@@ -134,7 +134,7 @@ public sealed class Tkt010SimulationTests
                 { "standId": "G2", "type": "contact-single" }
               ],
               "rotations": [
-                { "rotationId": "ROT-401", "aircraftId": "HL4001", "aircraftType": "B738", "arrivalFlightNumber": "AT4001", "departureFlightNumber": "AT4002", "arrivalSlotTime": "06:00", "departureSlotTime": "06:50", "minimumTurnaroundMinutes": 35 }
+                { "rotationId": "ROT-401", "aircraftId": "HL4001", "aircraftType": "B738", "arrivalFlightNumber": "AT4001", "departureFlightNumber": "AT4002", "arrivalSlotTime": "06:20", "departureSlotTime": "06:50", "minimumTurnaroundMinutes": 35 }
               ]
             }
             """);

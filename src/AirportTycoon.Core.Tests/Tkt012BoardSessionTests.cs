@@ -98,8 +98,8 @@ public sealed class Tkt012BoardSessionTests
 
             var previews = session.BuildStandPreviewMap("AT2012");
 
-            Assert.Contains(previews, preview => preview.StandId == "G1" && !preview.CanApply && preview.RejectionReason is not null);
-            Assert.Contains(previews, preview => preview.StandId == "G3" && preview.CanApply && preview.PenaltyMinutes == 0);
+            Assert.Contains(previews, preview => preview.StandId == "G1" && !preview.CanApply && preview.RejectionReason == "이미 점유가 시작된 스탠드는 재배정할 수 없습니다.");
+            Assert.Contains(previews, preview => preview.StandId == "G3" && !preview.CanApply && preview.RejectionReason == "이미 점유가 시작된 스탠드는 재배정할 수 없습니다.");
         }
         finally
         {
@@ -146,6 +146,9 @@ public sealed class Tkt012BoardSessionTests
                 "0.3.0-dev",
                 20260705,
                 SimulationSpeed.OneX));
+
+            var preassign = session.ApplyStandReassign("AT1032", "R1");
+            Assert.True(preassign.Applied);
 
             for (var i = 0; i < 21; i++)
             {

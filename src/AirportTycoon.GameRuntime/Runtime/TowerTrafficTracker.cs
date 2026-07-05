@@ -180,6 +180,13 @@ public sealed class TowerTrafficTracker
 
     private void HandleStandAssigned(SimEventRecord record)
     {
+        var mode = GetField(record, "mode");
+        if (string.Equals(mode, "Planned", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(mode, "ManualPreference", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
         var arrivalFlight = GetField(record, "arrivalFlight");
         var departureFlight = GetField(record, "departureFlight");
         var standId = GetField(record, "stand") ?? throw new InvalidOperationException("StandAssigned 이벤트에 stand 가 없습니다.");

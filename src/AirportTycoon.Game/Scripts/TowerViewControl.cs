@@ -253,10 +253,7 @@ public partial class TowerViewControl : Control
             var size = aircraft.SizeClass == AircraftSizeClass.Wide ? new Vector2(16.0f, 12.0f) : new Vector2(12.0f, 9.0f);
             var bodyColor = GetStatusColor(aircraft.VisualStatus);
             bodyColor.A *= aircraft.Opacity;
-
-            DrawCircle(center, size.X, bodyColor);
-            DrawLine(center + new Vector2(-size.X * 0.9f, 0.0f), center + new Vector2(size.X * 0.9f, 0.0f), new Color(0.03f, 0.05f, 0.08f, aircraft.Opacity), 2.0f);
-            DrawLine(center + new Vector2(0.0f, -size.Y), center + new Vector2(0.0f, size.Y), new Color(0.03f, 0.05f, 0.08f, aircraft.Opacity), 1.0f);
+            DrawAircraftGlyph(center, size, bodyColor, aircraft.Opacity);
 
             var selected = IsSelected(aircraft);
             if (selected)
@@ -300,6 +297,45 @@ public partial class TowerViewControl : Control
         DrawRect(rect, new Color("#4A3616"));
         DrawRect(rect, new Color("#D7A43A"), false, 1.2f);
         DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 4.0f, rect.Position.Y + 12.0f), text, HorizontalAlignment.Left, rect.Size.X - 8.0f, 10, new Color("#F7D693"));
+    }
+
+    private void DrawAircraftGlyph(Vector2 center, Vector2 size, Color bodyColor, float opacity)
+    {
+        var outline = new Color(0.03f, 0.05f, 0.08f, opacity);
+        var fuselage = new[]
+        {
+            center + new Vector2(0.0f, -size.Y * 1.2f),
+            center + new Vector2(size.X * 0.24f, -size.Y * 0.35f),
+            center + new Vector2(size.X * 0.22f, size.Y * 1.1f),
+            center + new Vector2(0.0f, size.Y * 1.35f),
+            center + new Vector2(-size.X * 0.22f, size.Y * 1.1f),
+            center + new Vector2(-size.X * 0.24f, -size.Y * 0.35f),
+        };
+        var wings = new[]
+        {
+            center + new Vector2(-size.X * 1.3f, -size.Y * 0.05f),
+            center + new Vector2(-size.X * 0.18f, size.Y * 0.2f),
+            center + new Vector2(size.X * 0.18f, size.Y * 0.2f),
+            center + new Vector2(size.X * 1.3f, -size.Y * 0.05f),
+            center + new Vector2(size.X * 1.05f, -size.Y * 0.42f),
+            center + new Vector2(-size.X * 1.05f, -size.Y * 0.42f),
+        };
+        var tail = new[]
+        {
+            center + new Vector2(-size.X * 0.62f, size.Y * 0.88f),
+            center + new Vector2(-size.X * 0.12f, size.Y * 0.58f),
+            center + new Vector2(size.X * 0.12f, size.Y * 0.58f),
+            center + new Vector2(size.X * 0.62f, size.Y * 0.88f),
+            center + new Vector2(size.X * 0.52f, size.Y * 1.18f),
+            center + new Vector2(-size.X * 0.52f, size.Y * 1.18f),
+        };
+
+        DrawColoredPolygon(wings, bodyColor);
+        DrawPolyline(wings.Append(wings[0]).ToArray(), outline, 1.1f);
+        DrawColoredPolygon(tail, bodyColor);
+        DrawPolyline(tail.Append(tail[0]).ToArray(), outline, 1.0f);
+        DrawColoredPolygon(fuselage, bodyColor);
+        DrawPolyline(fuselage.Append(fuselage[0]).ToArray(), outline, 1.3f);
     }
 
     private void DrawCenteredText(string text)

@@ -10,6 +10,7 @@ namespace AirportTycoon.Game.Scripts;
 public partial class Main : Control
 {
     private string _projectRoot = string.Empty;
+    private string _logsRoot = string.Empty;
     private Label _clockLabel = null!;
     private Label _metricsLabel = null!;
     private Label _curfewLabel = null!;
@@ -22,6 +23,10 @@ public partial class Main : Control
     private Button _sixteenXButton = null!;
     private Button _towerViewButton = null!;
     private Button _boardViewButton = null!;
+    private HBoxContainer _boardZoomButtons = null!;
+    private Button _zoom15Button = null!;
+    private Button _zoom30Button = null!;
+    private Button _zoom60Button = null!;
     private ScrollContainer _boardScroll = null!;
     private SlotBoardControl _slotBoard = null!;
     private TowerViewControl _towerView = null!;
@@ -57,7 +62,11 @@ public partial class Main : Control
 
     public override void _Ready()
     {
-        _projectRoot = Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "..", ".."));
+        var repositoryRootHint = TryResolveRepositoryRootFromRes();
+        _projectRoot = ResolveRuntimeRoot(repositoryRootHint);
+        _logsRoot = string.Equals(_projectRoot, repositoryRootHint, StringComparison.OrdinalIgnoreCase)
+            ? Path.Combine(_projectRoot, "logs")
+            : ProjectSettings.GlobalizePath("user://logs");
         try
         {
         _clockLabel = GetNode<Label>("HudMargin/HudVBox/TopBar/ClockLabel");
@@ -65,13 +74,17 @@ public partial class Main : Control
         _curfewLabel = GetNode<Label>("HudMargin/HudVBox/TopBar/CurfewLabel");
         _viewLabel = GetNode<Label>("HudMargin/HudVBox/TopBar/ViewLabel");
         _versionLabel = GetNode<Label>("VersionLabel");
-        _toastContainer = GetNode<VBoxContainer>("ToastContainer");
+        _toastContainer = GetNode<VBoxContainer>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/ViewStack/ToastOverlay/ToastContainer");
         _pauseButton = GetNode<Button>("HudMargin/HudVBox/TopBar/SpeedButtons/PauseButton");
         _oneXButton = GetNode<Button>("HudMargin/HudVBox/TopBar/SpeedButtons/OneXButton");
         _fourXButton = GetNode<Button>("HudMargin/HudVBox/TopBar/SpeedButtons/FourXButton");
         _sixteenXButton = GetNode<Button>("HudMargin/HudVBox/TopBar/SpeedButtons/SixteenXButton");
         _towerViewButton = GetNode<Button>("HudMargin/HudVBox/TopBar/ViewButtons/TowerViewButton");
         _boardViewButton = GetNode<Button>("HudMargin/HudVBox/TopBar/ViewButtons/BoardViewButton");
+        _boardZoomButtons = GetNode<HBoxContainer>("HudMargin/HudVBox/TopBar/BoardZoomButtons");
+        _zoom15Button = GetNode<Button>("HudMargin/HudVBox/TopBar/BoardZoomButtons/Zoom15Button");
+        _zoom30Button = GetNode<Button>("HudMargin/HudVBox/TopBar/BoardZoomButtons/Zoom30Button");
+        _zoom60Button = GetNode<Button>("HudMargin/HudVBox/TopBar/BoardZoomButtons/Zoom60Button");
         _boardScroll = GetNode<ScrollContainer>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/ViewStack/BoardScroll");
         _slotBoard = GetNode<SlotBoardControl>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/ViewStack/BoardScroll/SlotBoard");
         _towerView = GetNode<TowerViewControl>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/ViewStack/TowerView");
@@ -92,7 +105,7 @@ public partial class Main : Control
         window.Title = $"Airport Tycoon v{version}";
         GD.Print(window.Title);
 
-        var options = GameSimulationSession.CreateDefaultOptions(_projectRoot, SceneFilePath, version);
+        var options = GameSimulationSession.CreateDefaultOptions(_projectRoot, _logsRoot, SceneFilePath, version);
         _session = new GameSimulationSession(options);
         RegisterCrashHandlers();
         TryInitializeTowerRuntime(_projectRoot, _session);
@@ -103,6 +116,10 @@ public partial class Main : Control
         _sixteenXButton.Pressed += () => SetSpeed(SimulationSpeed.SixteenX);
         _boardViewButton.Pressed += () => SetView(ActiveView.Board);
         _towerViewButton.Pressed += () => SetView(ActiveView.Tower);
+        _zoom15Button.Pressed += () => SetBoardZoom(BoardZoomLevel.OnePointFiveHours);
+        _zoom30Button.Pressed += () => SetBoardZoom(BoardZoomLevel.ThreeHours);
+        _zoom60Button.Pressed += () => SetBoardZoom(BoardZoomLevel.SixHours);
+        _boardScroll.GetHScrollBar().ValueChanged += OnBoardScrollChanged;
         _slotBoard.FlightSelected += SelectFlight;
         _slotBoard.DragStarted += BeginDrag;
         _slotBoard.DragMoved += UpdateDragPreview;
@@ -128,6 +145,7 @@ public partial class Main : Control
         }
 
         ConsumeRecords(_session.DrainNewRecords());
+        OnBoardScrollChanged(_boardScroll.ScrollHorizontal);
         RefreshViewsAndDetails();
         RefreshHud();
         SetView(!string.IsNullOrWhiteSpace(_captureTowerPath) && _towerLayout is not null ? ActiveView.Tower : ActiveView.Board);
@@ -258,9 +276,22 @@ public partial class Main : Control
         _activeView = view;
         _boardScroll.Visible = view == ActiveView.Board;
         _towerView.Visible = view == ActiveView.Tower;
+        _boardZoomButtons.Visible = view == ActiveView.Board;
         _boardViewButton.SetPressedNoSignal(view == ActiveView.Board);
         _towerViewButton.SetPressedNoSignal(view == ActiveView.Tower);
         _viewLabel.Text = view == ActiveView.Board ? "[보드]" : "[관제탑]";
+    }
+
+    private void SetBoardZoom(BoardZoomLevel zoom)
+    {
+        var centerTime = _slotBoard.GetViewportCenterTime(_boardScroll.ScrollHorizontal, _boardScroll.Size.X);
+        _slotBoard.SetZoom(zoom);
+
+        var targetScroll = _slotBoard.GetScrollXForCenterTime(centerTime, _boardScroll.Size.X);
+        _boardScroll.ScrollHorizontal = targetScroll;
+        _boardScroll.GetHScrollBar().Value = targetScroll;
+        OnBoardScrollChanged(targetScroll);
+        RefreshBoardZoomButtons();
     }
 
     private void SelectFlight(string flightNumber)
@@ -419,6 +450,7 @@ public partial class Main : Control
 
         _slotBoard.SetBoardState(_boardSnapshot, _selectedFlightNumber, _dragFlightNumber, _dragSlotTime, _dragStandId, _dragRejectionReason, _slotPreviews, _standPreviews);
         _towerView.SetTowerState(_towerLayout, _towerTracker?.BuildViewState(), _selectedFlightNumber);
+        RefreshBoardZoomButtons();
         RefreshDetailPanel();
     }
 
@@ -530,17 +562,41 @@ public partial class Main : Control
 
     private void PushUiToast(string message, bool isError)
     {
+        var panel = new PanelContainer();
+        var style = new StyleBoxFlat
+        {
+            BgColor = isError ? new Color("#3C171B") : new Color("#241A0D"),
+            BorderColor = isError ? new Color("#E05252") : new Color("#E5A93D"),
+            BorderWidthLeft = 1,
+            BorderWidthTop = 1,
+            BorderWidthRight = 1,
+            BorderWidthBottom = 1,
+            CornerRadiusTopLeft = 8,
+            CornerRadiusTopRight = 8,
+            CornerRadiusBottomLeft = 8,
+            CornerRadiusBottomRight = 8,
+        };
+        panel.AddThemeStyleboxOverride("panel", style);
+
+        var margin = new MarginContainer();
+        margin.AddThemeConstantOverride("margin_left", 10);
+        margin.AddThemeConstantOverride("margin_top", 8);
+        margin.AddThemeConstantOverride("margin_right", 10);
+        margin.AddThemeConstantOverride("margin_bottom", 8);
+
         var toast = new Label
         {
             Text = message,
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            CustomMinimumSize = new Vector2(260, 0),
+            CustomMinimumSize = new Vector2(232, 0),
         };
         toast.AddThemeFontSizeOverride("font_size", 16);
         toast.Modulate = isError
             ? new Color(0.96f, 0.44f, 0.37f)
             : new Color(0.98f, 0.79f, 0.33f);
-        _toastContainer.AddChild(toast);
+        margin.AddChild(toast);
+        panel.AddChild(margin);
+        _toastContainer.AddChild(panel);
 
         while (_toastContainer.GetChildCount() > 3)
         {
@@ -741,9 +797,9 @@ public partial class Main : Control
             }
         }
 
-        var logsRoot = string.IsNullOrWhiteSpace(_projectRoot)
+        var logsRoot = string.IsNullOrWhiteSpace(_logsRoot)
             ? Path.Combine(Path.GetTempPath(), "AirportTycoon", "logs")
-            : Path.Combine(_projectRoot, "logs");
+            : _logsRoot;
         return SessionLogPaths.CreateSessionDirectory(logsRoot, $"crash-{DateTime.UtcNow:yyyyMMdd-HHmmss}");
     }
 
@@ -784,6 +840,86 @@ public partial class Main : Control
         }
 
         return $"{(int)remaining.TotalHours:00}:{remaining.Minutes:00}";
+    }
+
+    private void OnBoardScrollChanged(double value)
+    {
+        _slotBoard.SetHorizontalViewportOffset((float)value);
+    }
+
+    private void RefreshBoardZoomButtons()
+    {
+        _zoom15Button.SetPressedNoSignal(_slotBoard.Zoom == BoardZoomLevel.OnePointFiveHours);
+        _zoom30Button.SetPressedNoSignal(_slotBoard.Zoom == BoardZoomLevel.ThreeHours);
+        _zoom60Button.SetPressedNoSignal(_slotBoard.Zoom == BoardZoomLevel.SixHours);
+    }
+
+    private static string? TryResolveRepositoryRootFromRes()
+    {
+        var resRoot = ProjectSettings.GlobalizePath("res://");
+        foreach (var candidate in new[]
+                 {
+                     Path.GetFullPath(Path.Combine(resRoot, "..", "..")),
+                     Path.GetFullPath(Path.Combine(resRoot, "..")),
+                     Path.GetFullPath(resRoot),
+                 })
+        {
+            if (File.Exists(Path.Combine(candidate, "AirportTycoon.sln")) &&
+                File.Exists(Path.Combine(candidate, "VERSION")) &&
+                Directory.Exists(Path.Combine(candidate, "data")))
+            {
+                return candidate;
+            }
+        }
+
+        return null;
+    }
+
+    private static string ResolveRuntimeRoot(string? preferredRoot)
+    {
+        foreach (var candidate in EnumerateRuntimeRootCandidates(preferredRoot))
+        {
+            if (File.Exists(Path.Combine(candidate, "VERSION")) &&
+                Directory.Exists(Path.Combine(candidate, "data")))
+            {
+                return candidate;
+            }
+        }
+
+        throw new DirectoryNotFoundException("VERSION/data 를 포함한 런타임 루트를 찾지 못했습니다.");
+    }
+
+    private static IEnumerable<string> EnumerateRuntimeRootCandidates(string? preferredRoot)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void AddCandidate(string? path, List<string> list)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                return;
+            }
+
+            var fullPath = Path.GetFullPath(path);
+            if (seen.Add(fullPath))
+            {
+                list.Add(fullPath);
+            }
+        }
+
+        var candidates = new List<string>();
+        AddCandidate(preferredRoot, candidates);
+        AddCandidate(AppContext.BaseDirectory, candidates);
+        AddCandidate(Directory.GetCurrentDirectory(), candidates);
+
+        var current = new DirectoryInfo(AppContext.BaseDirectory);
+        for (var depth = 0; depth < 4 && current is not null; depth++)
+        {
+            AddCandidate(current.FullName, candidates);
+            current = current.Parent;
+        }
+
+        return candidates;
     }
 
     private enum ActiveView

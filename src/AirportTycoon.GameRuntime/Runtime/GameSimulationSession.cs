@@ -40,7 +40,8 @@ public sealed class GameSimulationSession : IDisposable
             new SeededRng(options.Seed),
             _scenario,
             _sink,
-            _replayStore);
+            _replayStore,
+            options.AllowLegacyPostOccupancyStandReassign);
         _resumeSpeed = options.InitialSpeed;
         CurrentSpeed = options.InitialSpeed;
 
@@ -180,15 +181,19 @@ public sealed class GameSimulationSession : IDisposable
         _sink.Dispose();
     }
 
-    public static GameSimulationSessionOptions CreateDefaultOptions(string projectRoot, string scenePath, string version)
+    public static GameSimulationSessionOptions CreateDefaultOptions(string projectRoot, string logsRoot, string scenePath, string version)
     {
         if (string.IsNullOrWhiteSpace(projectRoot))
         {
             throw new ArgumentException("프로젝트 루트는 비어 있을 수 없습니다.", nameof(projectRoot));
         }
 
+        if (string.IsNullOrWhiteSpace(logsRoot))
+        {
+            throw new ArgumentException("로그 루트는 비어 있을 수 없습니다.", nameof(logsRoot));
+        }
+
         var sessionId = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss");
-        var logsRoot = Path.Combine(projectRoot, "logs");
         var sessionDirectory = SessionLogPaths.CreateSessionDirectory(logsRoot, sessionId);
         var scenarioPath = ResolveScenarioPath(projectRoot);
 
@@ -199,7 +204,8 @@ public sealed class GameSimulationSession : IDisposable
             scenePath,
             version,
             seed: 20260705,
-            initialSpeed: SimulationSpeed.OneX);
+            initialSpeed: SimulationSpeed.OneX,
+            allowLegacyPostOccupancyStandReassign: false);
     }
 
     private static string ResolveScenarioPath(string projectRoot)
@@ -267,7 +273,8 @@ public sealed class GameSimulationSessionOptions
         string scenePath,
         string version,
         int seed,
-        SimulationSpeed initialSpeed)
+        SimulationSpeed initialSpeed,
+        bool allowLegacyPostOccupancyStandReassign = false)
     {
         if (string.IsNullOrWhiteSpace(scenarioPath))
         {
@@ -301,6 +308,7 @@ public sealed class GameSimulationSessionOptions
         Version = version;
         Seed = seed;
         InitialSpeed = initialSpeed;
+        AllowLegacyPostOccupancyStandReassign = allowLegacyPostOccupancyStandReassign;
     }
 
     public string ScenarioPath { get; }
@@ -316,4 +324,6 @@ public sealed class GameSimulationSessionOptions
     public int Seed { get; }
 
     public SimulationSpeed InitialSpeed { get; }
+
+    public bool AllowLegacyPostOccupancyStandReassign { get; }
 }

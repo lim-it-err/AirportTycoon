@@ -10,6 +10,7 @@ public sealed class BoardSnapshot
         TimeSpan currentTime,
         IEnumerable<BoardFlightSnapshot> flights,
         IEnumerable<BoardStandSnapshot>? stands = null,
+        IEnumerable<BoardStandAllocationSnapshot>? standAllocations = null,
         IEnumerable<BoardWaitingFlightSnapshot>? waitingFlights = null)
     {
         ScenarioId = scenarioId ?? throw new ArgumentNullException(nameof(scenarioId));
@@ -19,6 +20,7 @@ public sealed class BoardSnapshot
         CurrentTime = currentTime;
         Flights = (flights ?? throw new ArgumentNullException(nameof(flights))).ToArray();
         Stands = (stands ?? Array.Empty<BoardStandSnapshot>()).ToArray();
+        StandAllocations = (standAllocations ?? Array.Empty<BoardStandAllocationSnapshot>()).ToArray();
         WaitingFlights = (waitingFlights ?? Array.Empty<BoardWaitingFlightSnapshot>()).ToArray();
     }
 
@@ -35,6 +37,8 @@ public sealed class BoardSnapshot
     public IReadOnlyList<BoardFlightSnapshot> Flights { get; }
 
     public IReadOnlyList<BoardStandSnapshot> Stands { get; }
+
+    public IReadOnlyList<BoardStandAllocationSnapshot> StandAllocations { get; }
 
     public IReadOnlyList<BoardWaitingFlightSnapshot> WaitingFlights { get; }
 }

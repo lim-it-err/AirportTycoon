@@ -20,7 +20,9 @@
 {"t":"06:32:00","seq":1042,"type":"SlotAssigned","flight":"KE1201","runway":"RWY07","slot":"06:35"}
 {"t":"06:35:10","seq":1043,"type":"AircraftLanded","flight":"KE1201","runway":"RWY07","delayMin":3}
 {"t":"06:36:00","seq":1044,"type":"TaxiHold","flight":"KE1201","reason":"NoGateAvailable","at":"TWY-B2"}
-{"t":"06:36:00","seq":1045,"type":"StandAssigned","arrivalFlight":"KE1201","departureFlight":"KE1202","stand":"G3","standType":"contact-double","penaltyMin":0}
+{"t":"06:00:00","seq":4,"type":"StandAssigned","arrivalFlight":"KE1201","departureFlight":"KE1202","stand":"G3","standType":"contact-double","mode":"Planned","penaltyMin":0}
+{"t":"06:36:00","seq":1045,"type":"StandAssigned","arrivalFlight":"KE1201","departureFlight":"KE1202","stand":"G3","standType":"contact-double","mode":"Automatic","penaltyMin":0}
+{"t":"06:40:00","seq":1051,"type":"StandReassignRejected","flight":"KE1202","stand":"G3","reason":"AlreadyOccupied"}
 {"t":"07:12:00","seq":1101,"type":"StandReleased","arrivalFlight":"KE1201","departureFlight":"KE1202","stand":"G3","standType":"contact-double","penaltyMin":0}
 ```
 
@@ -29,7 +31,9 @@
 - `t` 는 **시뮬 시간**(실시간 아님), `seq` 는 단조 증가 시퀀스.
 - 모든 상태 전이는 이벤트다: 슬롯 배정/변경, 착륙/이륙, 유도로 대기 시작/해제, 게이트 점유/해제, 턴어라운드 단계, 지연 이벤트 발생, 승객 탑승/버스 출발, 만족도 변동.
 - 대기(TaxiHold)에는 반드시 `reason` 을 넣는다 — "왜 안 움직이는가"는 UI와 QA 양쪽의 핵심 질문.
-- 게이트/스탠드 기능은 `StandAssigned` / `StandReleased` / `StandAssignmentRejected` 를 사용한다. 궁합 페널티가 있으면 관련 이벤트에 `penaltyMin` 을 기록한다.
+- 게이트/스탠드 기능은 `StandAssigned` / `StandReleased` / `StandAssignmentRejected` / `StandReassignRejected` 를 사용한다.
+- `StandAssigned` 는 `mode` 필드로 맥락을 남긴다. 현재 값은 `Planned`(세션 시작 시 사전 배정), `Automatic`(실제 점유 시작 시 자동 적용), `ManualPreference`(점유 시작 전 플레이어가 계획 변경), `Manual`(점유 중이 아닌 상태에서 플레이어가 즉시 재배정) 이다.
+- 궁합 페널티가 있으면 관련 이벤트에 `penaltyMin` 을 기록한다. 플레이어의 점유 후 재배정 시도는 버그가 아니라 정상 거부이므로 `StandReassignRejected reason=AlreadyOccupied` 로 남기고 `ERROR` 로 승격하지 않는다.
 - 이벤트 타입/필드를 추가·변경하면 이 문서의 목록도 같은 변경에서 갱신한다.
 
 ## 결정성과 리플레이

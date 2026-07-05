@@ -15,11 +15,13 @@ public sealed class ReplayExecutionService
         var simLogPath = Path.Combine(outputDirectory, "sim.jsonl");
 
         using var sink = new JsonLinesSimEventSink(simLogPath);
+        var allowLegacyPostOccupancyStandReassign = IsLegacyStandReplay(replay);
         var simulation = new M0Simulation(
             new ManualSimClock(scenario.StartTime),
             new SeededRng(replay.Seed),
             scenario,
-            sink);
+            sink,
+            allowLegacyPostOccupancyStandReassign: allowLegacyPostOccupancyStandReassign);
 
         if (replay.Metadata is not null)
         {
@@ -119,5 +121,27 @@ public sealed class ReplayExecutionService
             default:
                 throw new ArgumentOutOfRangeException(nameof(command), command.CommandType, "지원하지 않는 리플레이 명령입니다.");
         }
+    }
+
+    private static bool IsLegacyStandReplay(ReplaySession replay)
+    {
+        var version = replay.Metadata?.Version;
+        if (string.IsNullOrWhiteSpace(version))
+        {
+            return true;
+        }
+
+        version = version.Trim();
+        if (version.EndsWith("-dev", StringComparison.OrdinalIgnoreCase))
+        {
+            version = version[..^4];
+        }
+
+        if (!Version.TryParse(version, out var parsed))
+        {
+            return true;
+        }
+
+        return parsed < new Version(0, 4, 0);
     }
 }
