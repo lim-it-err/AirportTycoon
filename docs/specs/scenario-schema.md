@@ -40,7 +40,35 @@
 - 시간 역전(도착 슬롯 > 출발 슬롯 등), 존재하지 않는 참조는 검증기가 명확한 에러로 거부해야 한다 (TKT-006 완료 조건 — 조용한 무시 금지).
 - 파일 위치: `data/scenarios/*.json`. replay.json 의 `scenarioPath` 는 절대 경로 권장 (상대 경로는 실행 cwd 기준).
 
-## 예시
+## v1.1 확장 — 게이트/스탠드와 기종 (M2, TKT-010)
+
+### 최상위 추가 필드
+
+| 필드 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| `stands` | array | M2부터 ✓ | 스탠드 목록 |
+
+`stands[]` 항목: `{ "standId": "G1", "type": "contact-single" | "contact-double" | "remote" }`
+
+### rotations[] 추가 필드
+
+| 필드 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| `aircraftType` | string | M2부터 ✓ | `data/aircraft-types.json` 의 typeId 참조 (예: `B738`) |
+
+### data/aircraft-types.json (신규 데이터 파일)
+
+```json
+{ "types": [
+  { "typeId": "B738", "sizeClass": "narrow", "seats": 189, "baseTurnaroundMinutes": 35 },
+  { "typeId": "B772", "sizeClass": "wide",   "seats": 340, "baseTurnaroundMinutes": 60 }
+] }
+```
+
+### 궁합 규칙 (v1.1 기준값 — 밸런싱 대상)
+
+- `narrow`: 모든 스탠드 정상 속도. `wide`: `contact-double` 만 정상, `contact-single` 은 턴어라운드 +15분, `remote` 는 +10분(버스 고정 페널티 — 버스 함대 모델은 M3에서 대체).
+- 검증기: 미존재 `standId`/`aircraftType` 참조, `stands` 중복 ID 는 명확한 에러로 거부.
 
 ```json
 {

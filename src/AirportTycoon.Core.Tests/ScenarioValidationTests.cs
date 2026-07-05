@@ -22,8 +22,22 @@ public sealed class ScenarioValidationTests
         simulation.Run(SimulationSpeed.SixteenX);
 
         Assert.Equal(20, scenario.Rotations.Count);
-        Assert.InRange(sink.Records.Count, 120, 140);
+        Assert.InRange(sink.Records.Count, 125, 127);
         Assert.Contains(sink.Records, record => record.Type == "SimulationFinished");
+        Assert.Contains(sink.Records, record => record.Type == "DelayInjected");
+        Assert.Contains(sink.Records, record => record.Type == "TurnAroundWarning");
+    }
+
+    [Fact]
+    public void GmpDay1WithSameSeedProducesIdenticalEventStream()
+    {
+        var scenarioPath = Path.Combine(FindRepositoryRoot(), "data", "scenarios", "gmp-day1.json");
+        var scenario = ReplayScenarioLoader.Load(scenarioPath);
+
+        var firstRun = RunScenario(scenario, 20260705);
+        var secondRun = RunScenario(scenario, 20260705);
+
+        Assert.Equal(firstRun, secondRun);
     }
 
     [Fact]
@@ -120,5 +134,18 @@ public sealed class ScenarioValidationTests
         }
 
         throw new DirectoryNotFoundException("저장소 루트를 찾지 못했습니다.");
+    }
+
+    private static IReadOnlyList<string> RunScenario(AirportScenario scenario, int seed)
+    {
+        var sink = new InMemorySimEventSink();
+        var simulation = new M0Simulation(
+            new ManualSimClock(scenario.StartTime),
+            new SeededRng(seed),
+            scenario,
+            sink);
+
+        simulation.Run(SimulationSpeed.SixteenX);
+        return sink.JsonLines;
     }
 }

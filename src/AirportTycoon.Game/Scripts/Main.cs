@@ -384,25 +384,36 @@ public partial class Main : Control
 
     private async void CaptureBoardSoon()
     {
-        await ToSignal(GetTree().CreateTimer(0.5), SceneTreeTimer.SignalName.Timeout);
-        if (string.IsNullOrWhiteSpace(_captureBoardPath))
+        try
         {
-            return;
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+            if (string.IsNullOrWhiteSpace(_captureBoardPath))
+            {
+                return;
+            }
+
+            var directory = Path.GetDirectoryName(_captureBoardPath);
+            if (!string.IsNullOrWhiteSpace(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
+            RefreshBoardAndDetails();
+
+            var image = GetViewport().GetTexture().GetImage();
+            var saveError = image.SavePng(_captureBoardPath);
+            GD.Print($"Board capture save result: {saveError} path={_captureBoardPath}");
+
+            if (!string.Equals(System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_CAPTURE_EXIT"), "0", StringComparison.OrdinalIgnoreCase))
+            {
+                GetTree().Quit();
+            }
         }
-
-        var directory = Path.GetDirectoryName(_captureBoardPath);
-        if (!string.IsNullOrWhiteSpace(directory))
+        catch (Exception exception)
         {
-            Directory.CreateDirectory(directory);
-        }
-
-        var image = GetViewport().GetTexture().GetImage();
-        image.SavePng(_captureBoardPath);
-        GD.Print($"Board capture saved: {_captureBoardPath}");
-
-        if (!string.Equals(System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_CAPTURE_EXIT"), "0", StringComparison.OrdinalIgnoreCase))
-        {
-            GetTree().Quit();
+            GD.PushError($"Board capture failed: {exception}");
         }
     }
 
