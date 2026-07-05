@@ -110,6 +110,16 @@
 
 - 검증기: loadFactor 범위 밖, busFleet.count < 1 은 명확한 에러.
 
+## v1.4 확장 — 공중 대기 연료 (0.5.x, TKT-035)
+
+### rotations[] 추가 필드
+
+| 필드 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| `holdingBudgetMinutes` | number (기본 35) | — | 인바운드 편의 공중 대기 여유(분). 도착 재배정/시프트로 이 여유를 초과하면 스냅 거부("연료 부족"). 소진 임박 시 `FuelEmergencyWarning`, 초과 시 `FuelEmergencyDeclared`(다음 슬롯 강제 획득 + 평판 하락). 기종별 재량 설정 |
+
+- 검증기: 1 미만은 명확한 에러. 이벤트 정의는 docs/logging-policy.md 참조.
+
 ## v1.2 확장 — 공항 레이아웃 데이터 (M2, TKT-011 관제탑 뷰)
 
 **주의: 레이아웃은 프레젠테이션 데이터다.** Core 시뮬 규칙에 영향을 주지 않으며(지상 이동은 연출), Game/GameRuntime 계층만 소비한다. 파일 위치: `data/airports/{airportId}-layout.json` (예: `gmp-layout.json`).

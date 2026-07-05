@@ -37,6 +37,8 @@ public partial class SlotBoardControl : Control
     private bool _pressedFlightLocked;
     private Vector2 _pressPosition;
     private bool _isDragging;
+    private bool _isBoardPanning;
+    private Vector2 _lastPanPosition;
     private float _horizontalViewportOffset;
     private BoardZoomLevel _zoom = BoardZoomLevel.ThreeHours;
 
@@ -63,6 +65,7 @@ public partial class SlotBoardControl : Control
     public event Action<TimeSpan?, Vector2>? RotationShiftDragMoved;
     public event Action<TimeSpan?>? RotationShiftDragReleased;
     public event Action<string>? LockedBlockDragAttempted;
+    public event Action<float>? HorizontalPanRequested;
 
     public double LastDrawDurationMilliseconds { get; private set; }
 
@@ -105,6 +108,11 @@ public partial class SlotBoardControl : Control
     }
 
     public BoardZoomLevel Zoom => _zoom;
+
+    public override void _Ready()
+    {
+        MouseFilter = MouseFilterEnum.Pass;
+    }
 
     public void SetZoom(BoardZoomLevel zoom)
     {
@@ -173,18 +181,61 @@ public partial class SlotBoardControl : Control
 
         switch (@event)
         {
+            case InputEventMouseButton mouseButton when IsWheelEvent(mouseButton):
+                ReleasePointerState();
+                return;
             case InputEventMouseButton mouseButton when mouseButton.ButtonIndex == MouseButton.Left && mouseButton.Pressed:
                 UpdateBlockTooltip(mouseButton.Position);
-                HandleMousePressed(mouseButton.Position);
+                if (HandleMousePressed(mouseButton.Position))
+                {
+                    AcceptEvent();
+                }
+
                 break;
             case InputEventMouseMotion mouseMotion:
                 UpdateBlockTooltip(mouseMotion.Position);
-                HandleMouseMotion(mouseMotion.Position);
+                if (HandleMouseMotion(mouseMotion.Position))
+                {
+                    AcceptEvent();
+                }
+
                 break;
             case InputEventMouseButton mouseButton when mouseButton.ButtonIndex == MouseButton.Left && !mouseButton.Pressed:
                 UpdateBlockTooltip(mouseButton.Position);
-                HandleMouseReleased(mouseButton.Position);
+                if (HandleMouseReleased(mouseButton.Position))
+                {
+                    AcceptEvent();
+                }
+
                 break;
+        }
+    }
+
+    public override void _Input(InputEvent @event)
+    {
+        if (@event is InputEventMouseMotion motion &&
+            HasPointerState &&
+            (motion.ButtonMask & MouseButtonMask.Left) == 0)
+        {
+            ReleasePointerState();
+        }
+    }
+
+    public override void _UnhandledInput(InputEvent @event)
+    {
+        if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: false })
+        {
+            ReleasePointerState();
+        }
+    }
+
+    public override void _Notification(int what)
+    {
+        if (what == NotificationMouseExit ||
+            what == NotificationFocusExit ||
+            what == NotificationExitTree)
+        {
+            ReleasePointerState();
         }
     }
 
@@ -224,14 +275,16 @@ public partial class SlotBoardControl : Control
         }
     }
 
-    private void HandleMousePressed(Vector2 position)
+    private bool HandleMousePressed(Vector2 position)
     {
         var hit = FindBlock(position);
         if (hit is null)
         {
-            _pressedFlightNumber = null;
-            _pressedDragKind = DragKind.None;
-            return;
+            ReleasePointerState();
+            _isBoardPanning = true;
+            _pressPosition = position;
+            _lastPanPosition = position;
+            return true;
         }
 
         _pressedFlightNumber = hit.FlightNumber;
@@ -239,13 +292,26 @@ public partial class SlotBoardControl : Control
         _pressedDragKind = hit.Kind;
         _pressPosition = position;
         FlightSelected?.Invoke(hit.FlightNumber);
+        return true;
     }
 
-    private void HandleMouseMotion(Vector2 position)
+    private bool HandleMouseMotion(Vector2 position)
     {
+        if (_isBoardPanning)
+        {
+            var deltaX = position.X - _lastPanPosition.X;
+            _lastPanPosition = position;
+            if (Math.Abs(deltaX) > 0.01f)
+            {
+                HorizontalPanRequested?.Invoke(-deltaX);
+            }
+
+            return true;
+        }
+
         if (string.IsNullOrWhiteSpace(_pressedFlightNumber))
         {
-            return;
+            return false;
         }
 
         if (_pressedFlightLocked && _pressedDragKind == DragKind.Stand)
@@ -253,17 +319,17 @@ public partial class SlotBoardControl : Control
             if (position.DistanceTo(_pressPosition) >= DragThreshold)
             {
                 LockedBlockDragAttempted?.Invoke(_pressedFlightNumber);
-                _pressedFlightNumber = null;
+                ReleasePointerState();
             }
 
-            return;
+            return true;
         }
 
         if (!_isDragging)
         {
             if (position.DistanceTo(_pressPosition) < DragThreshold)
             {
-                return;
+                return true;
             }
 
             _isDragging = true;
@@ -302,10 +368,13 @@ public partial class SlotBoardControl : Control
         {
             StandDragMoved?.Invoke(GetStandAtPosition(position), position);
         }
+
+        return true;
     }
 
-    private void HandleMouseReleased(Vector2 position)
+    private bool HandleMouseReleased(Vector2 position)
     {
+        var handled = HasPointerState;
         if (_isDragging)
         {
             if (_pressedDragKind == DragKind.Slot)
@@ -322,10 +391,23 @@ public partial class SlotBoardControl : Control
             }
         }
 
+        ReleasePointerState();
+        return handled;
+    }
+
+    private bool HasPointerState =>
+        _isBoardPanning ||
+        _isDragging ||
+        !string.IsNullOrWhiteSpace(_pressedFlightNumber) ||
+        _pressedDragKind != DragKind.None;
+
+    private void ReleasePointerState()
+    {
         _pressedFlightNumber = null;
         _pressedFlightLocked = false;
         _pressedDragKind = DragKind.None;
         _isDragging = false;
+        _isBoardPanning = false;
     }
 
     private void DrawPanel()
@@ -1018,6 +1100,11 @@ public partial class SlotBoardControl : Control
 
     private BlockHit? FindBlock(Vector2 position)
     {
+        if (position.X <= GetStickyLabelRight())
+        {
+            return null;
+        }
+
         return _blockHits.LastOrDefault(block => block.Rect.HasPoint(position));
     }
 
@@ -1057,6 +1144,11 @@ public partial class SlotBoardControl : Control
     {
         var delta = FormatDelayDelta(flight.DelayMinutes);
         return $"{flight.FlightNumber} · {flight.StatusText} · {delta}";
+    }
+
+    private static bool IsWheelEvent(InputEventMouseButton mouseButton)
+    {
+        return mouseButton.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown or MouseButton.WheelLeft or MouseButton.WheelRight;
     }
 
     private static string BuildStandTooltip(BoardStandAllocationSnapshot allocation, BoardFlightVisualStatus visualStatus)

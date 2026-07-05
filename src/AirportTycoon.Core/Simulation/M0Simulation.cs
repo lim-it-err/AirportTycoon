@@ -1591,7 +1591,7 @@ public sealed class M0Simulation
 
         if (IsArrivalFlight(state, flightNumber))
         {
-            var arrivalLowerBound = Max(_clock.CurrentTime, state.ActualArrivalTime);
+            var arrivalLowerBound = GetArrivalReassignLowerBound(state);
             if (newSlotTime < arrivalLowerBound)
             {
                 return new ReassignmentEvaluation(false, "도착 슬롯은 현재 시각 또는 실제 ETA보다 앞당길 수 없습니다.", affectedFlights);
@@ -1654,7 +1654,7 @@ public sealed class M0Simulation
             return new ReassignmentEvaluation(false, "커퓨 또는 시나리오 종료 시각 이후 슬롯입니다.", affectedFlights);
         }
 
-        var arrivalLowerBound = Max(_clock.CurrentTime, state.ActualArrivalTime);
+        var arrivalLowerBound = GetArrivalReassignLowerBound(state);
         if (newArrivalSlot < arrivalLowerBound)
         {
             return new ReassignmentEvaluation(false, "도착 슬롯은 현재 시각 또는 실제 ETA보다 앞당길 수 없습니다.", affectedFlights);
@@ -1752,7 +1752,7 @@ public sealed class M0Simulation
 
         if (IsArrivalFlight(state, flightNumber))
         {
-            var arrivalLowerBound = Max(_clock.CurrentTime, state.ActualArrivalTime);
+            var arrivalLowerBound = GetArrivalReassignLowerBound(state);
             if (newSlotTime < arrivalLowerBound)
             {
                 return evaluation.WithRejection("도착 슬롯은 현재 시각 또는 실제 ETA보다 앞당길 수 없습니다.");
@@ -1875,7 +1875,7 @@ public sealed class M0Simulation
             return DeepReassignmentEvaluation.Rejected("시나리오 시작 전 슬롯으로는 시프트할 수 없습니다.", affectedFlights);
         }
 
-        var arrivalLowerBound = Max(_clock.CurrentTime, state.ActualArrivalTime);
+        var arrivalLowerBound = GetArrivalReassignLowerBound(state);
         if (newArrivalSlot < arrivalLowerBound)
         {
             return DeepReassignmentEvaluation.Rejected("도착 슬롯은 현재 시각 또는 실제 ETA보다 앞당길 수 없습니다.", affectedFlights);
@@ -2010,7 +2010,7 @@ public sealed class M0Simulation
                 var state = FindRotationState(item.Key);
                 var isArrival = IsArrivalFlight(state, item.Key);
                 var holdingDelay = isArrival
-                    ? Math.Max(0, item.Value.PredictedDelayMinutes)
+                    ? Math.Max(0, (int)Math.Ceiling((finalSlotTimes[item.Key] + TimeSpan.FromMinutes(state.CurrentArrivalDelayMinutes) - state.Plan.ArrivalSlotTime).TotalMinutes))
                     : 0;
                 return new ReassignAffectedFlight(
                     item.Key,
@@ -2188,6 +2188,12 @@ public sealed class M0Simulation
     private static bool HasFuelExceeded(IEnumerable<ReassignAffectedFlight> affectedFlights)
     {
         return affectedFlights.Any(flight => flight.IsFuelExceeded);
+    }
+
+    private TimeSpan GetArrivalReassignLowerBound(FlightRotationState state)
+    {
+        var etaLowerBound = state.Plan.ArrivalSlotTime + TimeSpan.FromMinutes(state.CurrentArrivalDelayMinutes);
+        return Max(_clock.CurrentTime, etaLowerBound);
     }
 
     private static TimeSpan Max(TimeSpan left, TimeSpan right)
@@ -2397,7 +2403,8 @@ public sealed class M0Simulation
             return null;
         }
 
-        return Math.Max(0, (int)Math.Ceiling((GetOperationalReadyForDepartureTime(state) - _clock.CurrentTime).TotalMinutes));
+        var expectedReadyAt = GetExpectedReadyForDepartureTime(state);
+        return Math.Max(0, (int)Math.Ceiling((expectedReadyAt - _clock.CurrentTime).TotalMinutes));
     }
 
     private BoardBusFleetSnapshot? BuildBusFleetSnapshot()
@@ -3196,12 +3203,103 @@ public sealed class M0Simulation
 
         if (!state.BoardingBusCompletedAt.HasValue)
         {
-            return _scenario.EndTime + TimeSpan.FromHours(24);
+            return GetExpectedReadyForDepartureTime(state);
         }
 
         return state.BoardingBusCompletedAt.Value > state.ReadyForDepartureTime
             ? state.BoardingBusCompletedAt.Value
             : state.ReadyForDepartureTime;
+    }
+
+    private TimeSpan GetExpectedReadyForDepartureTime(FlightRotationState state)
+    {
+        if (!IsRemoteStand(state))
+        {
+            return state.ReadyForDepartureTime;
+        }
+
+        if (state.BoardingBusCompletedAt.HasValue)
+        {
+            return state.BoardingBusCompletedAt.Value > state.ReadyForDepartureTime
+                ? state.BoardingBusCompletedAt.Value
+                : state.ReadyForDepartureTime;
+        }
+
+        if (state.BoardingBusTripsQueued &&
+            TryEstimateBusStageCompletionTime(state, BusServiceStage.Boarding, out var estimatedBoardingCompletedAt))
+        {
+            return estimatedBoardingCompletedAt > state.ReadyForDepartureTime
+                ? estimatedBoardingCompletedAt
+                : state.ReadyForDepartureTime;
+        }
+
+        return state.ReadyForDepartureTime;
+    }
+
+    private bool TryEstimateBusStageCompletionTime(FlightRotationState state, BusServiceStage stage, out TimeSpan completedAt)
+    {
+        completedAt = TimeSpan.Zero;
+        if (!HasBusFleetModel || _scenario.BusFleet is null || _scenario.BusFleet.Count <= 0)
+        {
+            return false;
+        }
+
+        var requiredTrips = stage == BusServiceStage.Deplaning
+            ? state.RequiredDeplaningBusTrips
+            : state.RequiredBoardingBusTrips;
+        var completedTrips = stage == BusServiceStage.Deplaning
+            ? state.CompletedDeplaningBusTrips
+            : state.CompletedBoardingBusTrips;
+        if (requiredTrips <= 0 || completedTrips >= requiredTrips)
+        {
+            completedAt = _clock.CurrentTime;
+            return true;
+        }
+
+        var activeTrips = _activeBusTrips
+            .Select(trip => new ActiveBusTrip(trip.Ticket, trip.ReturnAt))
+            .OrderBy(trip => trip.ReturnAt)
+            .ToList();
+        var queuedTrips = new Queue<BusTripTicket>(_busQueue);
+        var cursor = _clock.CurrentTime;
+
+        while (completedTrips < requiredTrips)
+        {
+            while (activeTrips.Count < _scenario.BusFleet.Count && queuedTrips.Count > 0)
+            {
+                activeTrips.Add(new ActiveBusTrip(queuedTrips.Dequeue(), cursor + TimeSpan.FromMinutes(_scenario.BusFleet.RoundTripMinutes)));
+            }
+
+            if (activeTrips.Count == 0)
+            {
+                return false;
+            }
+
+            var nextReturnAt = activeTrips.Min(trip => trip.ReturnAt);
+            cursor = nextReturnAt;
+            var returnedTrips = activeTrips.Where(trip => trip.ReturnAt == nextReturnAt).ToArray();
+            foreach (var returnedTrip in returnedTrips)
+            {
+                activeTrips.Remove(returnedTrip);
+                if (IsBusTripForState(returnedTrip.Ticket, state, stage))
+                {
+                    completedTrips++;
+                    completedAt = cursor;
+                    if (completedTrips >= requiredTrips)
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return completedAt > TimeSpan.Zero;
+    }
+
+    private static bool IsBusTripForState(BusTripTicket ticket, FlightRotationState state, BusServiceStage stage)
+    {
+        return ticket.Stage == stage &&
+               string.Equals(ticket.RotationId, state.Plan.RotationId, StringComparison.OrdinalIgnoreCase);
     }
 
     private void EnsureBusTripsQueued(FlightRotationState state, BusServiceStage stage)

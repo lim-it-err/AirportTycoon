@@ -187,6 +187,7 @@ public partial class Main : Control
         _slotBoard.RotationShiftDragMoved += UpdateDragPreview;
         _slotBoard.RotationShiftDragReleased += CommitRotationShiftIfPossible;
         _slotBoard.LockedBlockDragAttempted += ShowLockedStandHint;
+        _slotBoard.HorizontalPanRequested += PanBoardHorizontally;
         _towerView.FlightSelected += SelectFlight;
         _recoveryQueuePanel.ConfirmRequested += ConfirmRecoveryQueue;
         _recoveryQueuePanel.PriorityRequested += GrantPriorityDeparture;
@@ -2237,6 +2238,15 @@ public partial class Main : Control
     private void OnBoardScrollChanged(double value)
     {
         _slotBoard.SetHorizontalViewportOffset((float)value);
+    }
+
+    private void PanBoardHorizontally(float deltaX)
+    {
+        var scrollBar = _boardScroll.GetHScrollBar();
+        var target = Math.Clamp(_boardScroll.ScrollHorizontal + (int)Math.Round(deltaX), 0, (int)scrollBar.MaxValue);
+        _boardScroll.ScrollHorizontal = target;
+        scrollBar.Value = target;
+        OnBoardScrollChanged(target);
     }
 
     private void RefreshBoardZoomButtons()
