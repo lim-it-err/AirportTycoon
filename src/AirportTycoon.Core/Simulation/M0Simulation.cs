@@ -2407,13 +2407,24 @@ public sealed class M0Simulation
             return true;
         }
 
-        var plannedStand = !string.IsNullOrWhiteSpace(state.PreferredStandId) &&
-                           _standsById.TryGetValue(state.PreferredStandId, out var preferredStand)
-            ? preferredStand
-            : SelectRuntimeStand(state);
+        if (state.StandOverlapHoldActive)
+        {
+            return false;
+        }
+
+        StandDefinition? preferredStand = null;
+        var hasPreferredStand = !string.IsNullOrWhiteSpace(state.PreferredStandId) &&
+                                _standsById.TryGetValue(state.PreferredStandId, out preferredStand);
+        var plannedStand = hasPreferredStand ? preferredStand : SelectRuntimeStand(state);
 
         if (plannedStand is null || IsStandOccupiedByAnother(state, plannedStand.StandId))
         {
+            if (hasPreferredStand && plannedStand is not null)
+            {
+                EnterStandOverlapHold(state, plannedStand.StandId);
+                return false;
+            }
+
             if (!state.NoGateAvailableHoldEmitted)
             {
                 state.NoGateAvailableHoldEmitted = true;
@@ -2432,6 +2443,38 @@ public sealed class M0Simulation
         ApplyStandAssignment(state, plannedStand, "Automatic");
         state.NoGateAvailableHoldEmitted = false;
         return true;
+    }
+
+    private void EnterStandOverlapHold(FlightRotationState state, string standId)
+    {
+        state.StandOverlapHoldActive = true;
+        state.StandOverlapHoldStandId = standId;
+        state.StandOverlapHoldStartedAt ??= _clock.CurrentTime;
+
+        if (state.StandOverlapMaterializedEmitted)
+        {
+            return;
+        }
+
+        state.StandOverlapMaterializedEmitted = true;
+        var occupyingState = FindOccupyingStandState(state, standId);
+        EmitEvent("StandOverlapMaterialized", new[]
+        {
+            SimEventField.FromString("level", "WARN"),
+            SimEventField.FromString("arrivalFlight", state.Plan.ArrivalFlightNumber),
+            SimEventField.FromString("departureFlight", state.Plan.DepartureFlightNumber),
+            SimEventField.FromString("aircraft", state.Plan.AircraftId),
+            SimEventField.FromString("stand", standId),
+            SimEventField.FromString("occupiedBy", occupyingState?.Plan.DepartureFlightNumber ?? string.Empty),
+            SimEventField.FromString("holdStartedAt", state.StandOverlapHoldStartedAt.Value.ToString(@"hh\:mm")),
+        });
+        EmitEvent("TaxiHold", new[]
+        {
+            SimEventField.FromString("flight", state.Plan.ArrivalFlightNumber),
+            SimEventField.FromString("aircraft", state.Plan.AircraftId),
+            SimEventField.FromString("reason", "StandOverlapMaterialized"),
+            SimEventField.FromString("stand", standId),
+        });
     }
 
     private StandDefinition? SelectRuntimeStand(FlightRotationState state)
@@ -2490,13 +2533,33 @@ public sealed class M0Simulation
 
     private void ApplyStandAssignment(FlightRotationState state, StandDefinition stand, string mode)
     {
+        var overlapHoldStartedAt = state.StandOverlapHoldStartedAt;
+        var overlapHoldStandId = state.StandOverlapHoldStandId;
         var penaltyMinutes = GetStandPenaltyMinutes(state, stand);
         state.PreferredStandId = stand.StandId;
         state.CurrentStandId = stand.StandId;
         state.CurrentStandType = stand.Type;
         state.CurrentStandPenaltyMinutes = penaltyMinutes;
         state.StandAssignedAt = _clock.CurrentTime;
+        state.StandOverlapHoldActive = false;
+        state.StandOverlapHoldStartedAt = null;
+        state.StandOverlapHoldStandId = null;
         EmitStandAssigned(state, stand, penaltyMinutes, mode);
+
+        if (overlapHoldStartedAt.HasValue)
+        {
+            EmitEvent("StandOverlapResolved", new[]
+            {
+                SimEventField.FromString("arrivalFlight", state.Plan.ArrivalFlightNumber),
+                SimEventField.FromString("departureFlight", state.Plan.DepartureFlightNumber),
+                SimEventField.FromString("aircraft", state.Plan.AircraftId),
+                SimEventField.FromString("heldStand", overlapHoldStandId ?? string.Empty),
+                SimEventField.FromString("assignedStand", stand.StandId),
+                SimEventField.FromString("holdStartedAt", overlapHoldStartedAt.Value.ToString(@"hh\:mm")),
+                SimEventField.FromString("resolvedAt", _clock.CurrentTime.ToString(@"hh\:mm")),
+                SimEventField.FromNumber("holdMinutes", Math.Max(0, (int)Math.Ceiling((_clock.CurrentTime - overlapHoldStartedAt.Value).TotalMinutes))),
+            });
+        }
     }
 
     private void ReleaseStand(FlightRotationState state, string mode)
@@ -2714,7 +2777,12 @@ public sealed class M0Simulation
 
     private bool IsStandOccupiedByAnother(FlightRotationState currentState, string standId)
     {
-        return _rotationStates.Any(state =>
+        return FindOccupyingStandState(currentState, standId) is not null;
+    }
+
+    private FlightRotationState? FindOccupyingStandState(FlightRotationState currentState, string standId)
+    {
+        return _rotationStates.FirstOrDefault(state =>
             !ReferenceEquals(state, currentState) &&
             !string.IsNullOrWhiteSpace(state.CurrentStandId) &&
             string.Equals(state.CurrentStandId, standId, StringComparison.OrdinalIgnoreCase) &&

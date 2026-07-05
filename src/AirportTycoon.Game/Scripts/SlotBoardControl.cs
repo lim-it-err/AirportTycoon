@@ -19,6 +19,7 @@ public partial class SlotBoardControl : Control
     private const float FullLabelBlockWidth = 96.0f;
     private const float AbbreviatedLabelBlockWidth = 60.0f;
     private const float IconOnlyBlockWidth = 24.0f;
+    private const float MinimumHitHeight = 28.0f;
     private static readonly float[] MinuteWidths = { 8.7f, 4.35f, 2.175f };
 
     private BoardSnapshot? _snapshot;
@@ -247,9 +248,9 @@ public partial class SlotBoardControl : Control
             return;
         }
 
-        if (_pressedFlightLocked)
+        if (_pressedFlightLocked && _pressedDragKind == DragKind.Stand)
         {
-            if (_pressedDragKind == DragKind.Stand && position.DistanceTo(_pressPosition) >= DragThreshold)
+            if (position.DistanceTo(_pressPosition) >= DragThreshold)
             {
                 LockedBlockDragAttempted?.Invoke(_pressedFlightNumber);
                 _pressedFlightNumber = null;
@@ -531,27 +532,35 @@ public partial class SlotBoardControl : Control
             return;
         }
 
-        var rotations = _snapshot.Flights.GroupBy(flight => flight.RotationId);
-        foreach (var rotation in rotations)
+        var hasSelection = !string.IsNullOrWhiteSpace(_selectedFlightNumber);
+        foreach (var allocation in _snapshot.StandAllocations)
         {
-            var arrival = rotation.FirstOrDefault(flight => flight.OperationType == RunwayOperationType.Arrival);
-            var departure = rotation.FirstOrDefault(flight => flight.OperationType == RunwayOperationType.Departure);
-            if (arrival is null || departure is null)
+            var standIndex = _snapshot.Stands
+                .Select((stand, index) => new { stand, index })
+                .FirstOrDefault(item => string.Equals(item.stand.StandId, allocation.StandId, StringComparison.OrdinalIgnoreCase))
+                ?.index;
+            if (!standIndex.HasValue)
             {
                 continue;
             }
 
-            var start = GetRunwayBlockCenter(arrival);
-            var end = GetRunwayBlockCenter(departure);
-            var highlight = IsSelected(arrival.FlightNumber, departure.FlightNumber);
-            var connectorColor = highlight ? new Color("#6BA9D7") : new Color("#46688F");
-            DrawPolyline(new[]
+            var arrival = _snapshot.Flights.FirstOrDefault(flight => string.Equals(flight.FlightNumber, allocation.ArrivalFlightNumber, StringComparison.OrdinalIgnoreCase));
+            var departure = _snapshot.Flights.FirstOrDefault(flight => string.Equals(flight.FlightNumber, allocation.DepartureFlightNumber, StringComparison.OrdinalIgnoreCase));
+            var standRect = GetStandBlockRect(standIndex.Value, allocation);
+            var highlight = IsSelected(allocation.ArrivalFlightNumber, allocation.DepartureFlightNumber);
+            var alpha = highlight ? 0.94f : hasSelection ? 0.10f : 0.25f;
+            var width = highlight ? 2.8f : 1.2f;
+            var color = highlight ? new Color(0.48f, 0.87f, 0.95f, alpha) : new Color(0.72f, 0.80f, 0.92f, alpha);
+
+            if (arrival is not null)
             {
-                start,
-                new Vector2((start.X + end.X) * 0.5f, start.Y),
-                new Vector2((start.X + end.X) * 0.5f, end.Y),
-                end,
-            }, connectorColor, 1.6f);
+                DrawLine(new Vector2(standRect.Position.X, standRect.GetCenter().Y), GetRunwayBlockCenter(arrival), color, width);
+            }
+
+            if (departure is not null)
+            {
+                DrawLine(new Vector2(standRect.End.X, standRect.GetCenter().Y), GetRunwayBlockCenter(departure), color, width);
+            }
         }
     }
 
@@ -619,7 +628,7 @@ public partial class SlotBoardControl : Control
 
         for (var index = 0; index < ordered.Length - 1; index++)
         {
-            DrawDashedLine(ordered[index], ordered[index + 1], color, width);
+            DrawLine(ordered[index], ordered[index + 1], color, width);
         }
     }
 
@@ -653,7 +662,8 @@ public partial class SlotBoardControl : Control
         foreach (var flight in _snapshot.Flights.OrderBy(flight => flight.OperationType))
         {
             var rect = GetRunwayBlockRect(flight);
-            _blockHits.Add(new BlockHit(flight.FlightNumber, rect, flight.IsLocked, DragKind.Slot, BuildFlightTooltip(flight)));
+            var hitRect = GetRunwayBlockHitRect(flight);
+            _blockHits.Add(new BlockHit(flight.FlightNumber, hitRect, flight.IsLocked, DragKind.Slot, BuildFlightTooltip(flight)));
 
             DrawRect(rect, GetFlightColor(flight.VisualStatus));
             if (flight.VisualStatus == BoardFlightVisualStatus.Waiting)
@@ -661,6 +671,7 @@ public partial class SlotBoardControl : Control
                 DrawWaitingPattern(rect);
             }
 
+            DrawRect(rect, flight.OperationType == RunwayOperationType.Departure ? new Color("#F7D693") : new Color("#7DC8F5"), false, IsSelected(flight.FlightNumber, flight.LinkedFlightNumber) ? 2.0f : 1.2f);
             DrawRect(rect, IsSelected(flight.FlightNumber, flight.LinkedFlightNumber) ? new Color("#D6E4F8") : new Color(0, 0, 0, 0), false, IsSelected(flight.FlightNumber, flight.LinkedFlightNumber) ? 2.0f : 0.0f);
 
             var presentation = GetBlockPresentation(rect.Size.X);
@@ -682,19 +693,19 @@ public partial class SlotBoardControl : Control
                     BlockPresentation.AbbreviatedLabel => $"{icon}{AbbreviateFlightNumber(flight.FlightNumber)}",
                     _ => icon,
                 };
-                DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 6.0f, rect.Position.Y + 16.0f), label, HorizontalAlignment.Left, labelWidth, 11, GetFlightTextColor(flight.VisualStatus));
+                DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 6.0f, GetTextBaselineY(rect, 11)), label, HorizontalAlignment.Left, labelWidth, 11, GetFlightTextColor(flight.VisualStatus));
             }
 
             if (presentation == BlockPresentation.FullLabel &&
                 string.Equals(flight.WaitingReason, "BusQueue", StringComparison.OrdinalIgnoreCase))
             {
-                DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 6.0f, rect.Position.Y + 22.0f), "⏸ BusQueue", HorizontalAlignment.Left, rect.Size.X - 12.0f, 9, new Color("#F7D693"));
+                DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 6.0f, rect.End.Y + 10.0f), "⏸ 버스 대기", HorizontalAlignment.Left, rect.Size.X - 12.0f, 9, new Color("#F7D693"));
             }
 
             if (badgeRect.HasValue && presentation != BlockPresentation.IconOnly)
             {
                 DrawRect(badgeRect.Value, new Color(0.0f, 0.0f, 0.0f, 0.28f));
-                DrawString(ThemeDB.FallbackFont, new Vector2(badgeRect.Value.Position.X + 3.0f, badgeRect.Value.Position.Y + 10.0f), badgeText!, HorizontalAlignment.Left, badgeRect.Value.Size.X, 10, GetFlightTextColor(flight.VisualStatus));
+                DrawString(ThemeDB.FallbackFont, new Vector2(badgeRect.Value.Position.X + 3.0f, GetTextBaselineY(badgeRect.Value, 10)), badgeText!, HorizontalAlignment.Left, badgeRect.Value.Size.X, 10, GetFlightTextColor(flight.VisualStatus));
             }
         }
     }
@@ -721,6 +732,7 @@ public partial class SlotBoardControl : Control
             foreach (var allocation in allocations)
             {
                 var rect = GetStandBlockRect(index, allocation);
+                var hitRect = GetStandBlockHitRect(index, allocation);
                 var visualStatus = allocation.IsLocked
                     ? allocation.PenaltyMinutes > 0 ? BoardFlightVisualStatus.Delay : BoardFlightVisualStatus.Active
                     : BoardFlightVisualStatus.OnTime;
@@ -731,6 +743,7 @@ public partial class SlotBoardControl : Control
                 }
 
                 DrawRect(rect, IsSelected(allocation.ArrivalFlightNumber, allocation.DepartureFlightNumber) ? new Color("#D6E4F8") : new Color(0, 0, 0, 0), false, IsSelected(allocation.ArrivalFlightNumber, allocation.DepartureFlightNumber) ? 2.0f : 0.0f);
+                DrawRect(rect, allocation.IsLocked ? new Color("#35C4D7") : new Color("#9FB2CE"), false, allocation.IsLocked ? 1.4f : 1.0f);
 
                 var presentation = GetBlockPresentation(rect.Size.X);
                 if (allocation.IsLocked)
@@ -744,15 +757,15 @@ public partial class SlotBoardControl : Control
                     var label = presentation switch
                     {
                         BlockPresentation.FullLabel => $"{allocation.ArrivalFlightNumber}→{allocation.DepartureFlightNumber} ▶",
-                        BlockPresentation.AbbreviatedLabel => $"{AbbreviateFlightNumber(allocation.ArrivalFlightNumber)}→{AbbreviateFlightNumber(allocation.DepartureFlightNumber)}",
+                        BlockPresentation.AbbreviatedLabel => $"{allocation.ArrivalFlightNumber} ▶",
                         _ => "▶",
                     };
-                    DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 6.0f, rect.Position.Y + 16.0f), label, HorizontalAlignment.Left, rect.Size.X - 12.0f, 10, GetFlightTextColor(visualStatus));
+                    DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 6.0f, GetTextBaselineY(rect, 10)), label, HorizontalAlignment.Left, rect.Size.X - 12.0f, 10, GetFlightTextColor(visualStatus));
                 }
 
                 if (allocation.IsLocked)
                 {
-                    DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 6.0f, rect.Position.Y + 10.0f), "🔒", HorizontalAlignment.Left, 16.0f, 10, new Color("#DCE6F5"));
+                    DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 6.0f, rect.Position.Y + 12.0f), "🔒", HorizontalAlignment.Left, 16.0f, 10, new Color("#DCE6F5"));
                 }
 
                 if (allocation.PenaltyMinutes > 0 && presentation != BlockPresentation.ColorBarOnly)
@@ -760,13 +773,13 @@ public partial class SlotBoardControl : Control
                     var badgeText = $"+{allocation.PenaltyMinutes}m";
                     var badgeRect = BuildBadgeRect(rect, badgeText);
                     DrawRect(badgeRect, new Color("#4A3616"));
-                    DrawString(ThemeDB.FallbackFont, new Vector2(badgeRect.Position.X + 3.0f, badgeRect.Position.Y + 10.0f), badgeText, HorizontalAlignment.Left, badgeRect.Size.X, 10, new Color("#F7D693"));
+                    DrawString(ThemeDB.FallbackFont, new Vector2(badgeRect.Position.X + 3.0f, GetTextBaselineY(badgeRect, 10)), badgeText, HorizontalAlignment.Left, badgeRect.Size.X, 10, new Color("#F7D693"));
                     DrawRect(rect, new Color("#E5A93D"), false, 2.0f);
                 }
 
                 if (allocation.HasBusQueue && presentation == BlockPresentation.FullLabel)
                 {
-                    DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 4.0f, rect.Position.Y - 6.0f), "⏸ BusQueue", HorizontalAlignment.Left, rect.Size.X - 8.0f, 9, new Color("#F7D693"));
+                    DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 4.0f, rect.Position.Y - 6.0f), "⏸ 버스 대기", HorizontalAlignment.Left, rect.Size.X - 8.0f, 9, new Color("#F7D693"));
                 }
 
                 if (allocation.HasOverlapForecast && presentation == BlockPresentation.FullLabel)
@@ -774,7 +787,7 @@ public partial class SlotBoardControl : Control
                     DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 4.0f, rect.Position.Y + 23.0f), "겹침 경고", HorizontalAlignment.Left, rect.Size.X - 8.0f, 9, new Color("#F09090"));
                 }
 
-                _blockHits.Add(new BlockHit(allocation.DepartureFlightNumber, rect, allocation.IsLocked, DragKind.Stand, BuildStandTooltip(allocation, visualStatus)));
+                _blockHits.Add(new BlockHit(allocation.DepartureFlightNumber, hitRect, allocation.IsLocked, DragKind.Stand, BuildStandTooltip(allocation, visualStatus)));
             }
         }
     }
@@ -847,10 +860,18 @@ public partial class SlotBoardControl : Control
     {
         var x = GetSlotX(flight.SlotTime) + 2.0f;
         var width = Math.Max(1.0f, SlotMinutes * GetMinuteWidth());
-        var y = flight.OperationType == RunwayOperationType.Arrival
-            ? HeaderHeight + LanePadding
-            : HeaderHeight + RunwayRowHeight - LanePadding - BlockHeight;
-        return new Rect2(x, y, width, BlockHeight);
+        var markerHeight = Math.Max(7.0f, BlockHeight * 0.45f);
+        var centerY = flight.OperationType == RunwayOperationType.Arrival
+            ? HeaderHeight + (RunwayRowHeight * 0.28f)
+            : HeaderHeight + (RunwayRowHeight * 0.72f);
+        return new Rect2(x, centerY - (markerHeight * 0.5f), width, markerHeight);
+    }
+
+    private Rect2 GetRunwayBlockHitRect(BoardFlightSnapshot flight)
+    {
+        var rect = GetRunwayBlockRect(flight);
+        var hitHeight = Math.Max(MinimumHitHeight, rect.Size.Y);
+        return new Rect2(rect.Position.X - 2.0f, rect.GetCenter().Y - (hitHeight * 0.5f), rect.Size.X + 4.0f, hitHeight);
     }
 
     private Rect2 GetStandBlockRect(int standIndex, BoardStandAllocationSnapshot stand)
@@ -863,10 +884,18 @@ public partial class SlotBoardControl : Control
         return new Rect2(x, y, width, BlockHeight);
     }
 
+    private Rect2 GetStandBlockHitRect(int standIndex, BoardStandAllocationSnapshot stand)
+    {
+        var rect = GetStandBlockRect(standIndex, stand);
+        var rowTop = GetStandRowTop(standIndex);
+        var hitHeight = Math.Max(MinimumHitHeight, StandRowHeight);
+        return new Rect2(rect.Position.X, rowTop + ((StandRowHeight - hitHeight) * 0.5f), rect.Size.X, hitHeight);
+    }
+
     private static Rect2 BuildBadgeRect(Rect2 blockRect, string badgeText)
     {
         var badgeSize = ThemeDB.FallbackFont.GetStringSize(badgeText, HorizontalAlignment.Left, -1, 10);
-        return new Rect2(blockRect.End.X - badgeSize.X - 10.0f, blockRect.Position.Y + 5.0f, badgeSize.X + 6.0f, 12.0f);
+        return new Rect2(blockRect.End.X - badgeSize.X - 10.0f, blockRect.GetCenter().Y - 6.0f, badgeSize.X + 6.0f, 12.0f);
     }
 
     private Vector2 GetRunwayBlockCenter(BoardFlightSnapshot flight)
@@ -929,15 +958,7 @@ public partial class SlotBoardControl : Control
 
     private BlockHit? FindBlock(Vector2 position)
     {
-        var hit = _blockHits.LastOrDefault(block => block.Rect.HasPoint(position));
-        if (hit is null)
-        {
-            return null;
-        }
-
-        return position.X <= GetStickyLabelRight() && hit.Kind != DragKind.WaitingTray
-            ? null
-            : hit;
+        return _blockHits.LastOrDefault(block => block.Rect.HasPoint(position));
     }
 
     private void UpdateBlockTooltip(Vector2 position)
@@ -965,6 +986,11 @@ public partial class SlotBoardControl : Control
     private static string AbbreviateFlightNumber(string flightNumber)
     {
         return flightNumber.Length <= 4 ? flightNumber : flightNumber[..4];
+    }
+
+    private static float GetTextBaselineY(Rect2 rect, int fontSize)
+    {
+        return rect.Position.Y + ((rect.Size.Y + fontSize) * 0.5f);
     }
 
     private static string BuildFlightTooltip(BoardFlightSnapshot flight)

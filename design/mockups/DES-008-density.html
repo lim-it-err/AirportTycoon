@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>DES-008 목업 — 접기/펼치기 · 색 체계 2단계</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:#0B111C; color:#C9D4E5; font-family:'Malgun Gothic',sans-serif; padding:24px; font-size:13px; }
+  h2 { color:#7FD9E8; font-size:15px; margin:28px 0 10px; border-left:3px solid #35C4D7; padding-left:8px; }
+  .hint { font-size:12px; color:#6B7A94; margin:6px 0 14px; max-width:900px; }
+  .panel { background:#141C2C; border:1px solid #24314A; border-radius:6px; max-width:900px; padding:16px; }
+
+  /* 색 체계 */
+  .swatches { display:flex; gap:10px; flex-wrap:wrap; }
+  .sw { width:130px; border-radius:4px; overflow:hidden; border:1px solid #24314A; }
+  .sw .c { height:34px; } .sw .n { padding:5px 8px; font-size:11px; background:#10192A; }
+  .block-demo { display:flex; gap:14px; flex-wrap:wrap; margin-top:14px; }
+  .blk { position:relative; width:170px; height:30px; background:#175E5E; border-radius:2px;
+         display:flex; align-items:center; padding-left:12px; font-size:12px; color:#DFF3F0; }
+  .blk .tag { position:absolute; left:0; top:0; bottom:0; width:4px; border-radius:2px 0 0 2px; }
+  .blk .fuel { position:absolute; left:6px; right:6px; bottom:3px; height:2px; background:#3D4A63; }
+  .blk .fuel i { display:block; height:2px; }
+  .blk.delay { background:#7A5A1E; }
+  .blk.sel { outline:2px solid #35C4D7; }
+
+  /* 아코디언 */
+  .acc { width:340px; background:#10192A; border:1px solid #2E3D5C; border-radius:4px; }
+  .acc .hd { padding:9px 12px; cursor:pointer; color:#E8F1FC; border-top:1px solid #1B2740; user-select:none; }
+  .acc .hd:first-child { border-top:none; }
+  .acc .hd .badge { float:right; color:#E5A93D; }
+  .acc .bd { padding:4px 12px 12px; color:#9FB0C8; font-size:12px; line-height:1.8; }
+  .closed .bd { display:none; }
+
+  /* 행 그룹 접기 */
+  .rows { max-width:640px; }
+  .row { display:flex; align-items:center; height:26px; border-bottom:1px solid #1B2740; }
+  .row .lbl { width:150px; color:#9FB0C8; font-size:11px; padding-left:10px; }
+  .row .lane { flex:1; height:100%; position:relative; background:#0E1420; }
+  .row .lane .b { position:absolute; top:4px; height:18px; background:#1E4E6B; border-radius:2px; font-size:10px;
+                  color:#CFE4F2; padding:2px 6px; }
+  .grp { background:#141F33; font-weight:bold; cursor:pointer; }
+  .grp .lbl { color:#E8F1FC; width:100%; }
+  .grp .mini { flex:1; display:flex; align-items:center; gap:8px; padding-right:12px; }
+  .grp .bar { flex:1; height:6px; background:#1B2740; border-radius:3px; overflow:hidden; }
+  .grp .bar i { display:block; height:6px; width:64%; background:#35C4D7; }
+  .warnmark { color:#E5A93D; font-size:11px; }
+  .review { background:#1A2334; border:1px solid #35C4D7; border-radius:6px; max-width:900px; padding:14px 18px; margin-top:32px; line-height:1.8; }
+  .review h3 { color:#7FD9E8; font-size:14px; margin-bottom:6px; }
+</style>
+</head>
+<body>
+
+<h2>1. 색 체계 2단계 — 항공사 태그 + 연료 게이지</h2>
+<div class="panel">
+  <div class="swatches">
+    <div class="sw"><div class="c" style="background:#7EB6E8"></div><div class="n">KE 하늘</div></div>
+    <div class="sw"><div class="c" style="background:#D9B25C"></div><div class="n">OZ 골드</div></div>
+    <div class="sw"><div class="c" style="background:#E8946B"></div><div class="n">7C 오렌지</div></div>
+    <div class="sw"><div class="c" style="background:#A8C86B"></div><div class="n">TW 라임</div></div>
+    <div class="sw"><div class="c" style="background:#A88BD4"></div><div class="n">LJ 퍼플</div></div>
+    <div class="sw"><div class="c" style="background:#D48BA6"></div><div class="n">BX·기타 로즈</div></div>
+  </div>
+  <div class="block-demo">
+    <div class="blk"><span class="tag" style="background:#7EB6E8"></span>KE1201→KE1202<span class="fuel"><i style="width:70%;background:#5A6B85"></i></span></div>
+    <div class="blk delay"><span class="tag" style="background:#E8946B"></span>7C1505→7C1506<span class="fuel"><i style="width:18%;background:#E5A93D"></i></span></div>
+    <div class="blk sel"><span class="tag" style="background:#D9B25C"></span>OZ8905→OZ8906 (선택)</div>
+  </div>
+  <p class="hint">바탕색=상태(청록 정상/앰버 지연), 좌측 4px 태그=항공사(기본 꺼짐·계약편만 상시), 하단 가는 선=연료 여유(인바운드만). 의미 축마다 채널이 달라서 서로 안 싸움.</p>
+</div>
+
+<h2>2. 우측 패널 아코디언 + 패널 스택 자동 접힘</h2>
+<div class="panel" style="display:flex; gap:16px;">
+  <div class="acc">
+    <div class="hd">▾ 편 정보</div><div class="bd">상태 도착 완료 · 기체 HL8311</div>
+    <div class="hd">▾ 슬롯·스탠드</div><div class="bd">06:00 (RWY14R) · G1 일반</div>
+    <div class="hd closed-demo" style="color:#9FB0C8">▸ 대기·승객</div>
+    <div class="hd closed-demo" style="color:#9FB0C8">▸ 만족도</div>
+    <div class="hd">▾ 계약 <span style="color:#D9B25C">— 유치편</span></div><div class="bd">TW 아침 2왕복 · 3주차/4주</div>
+  </div>
+  <div class="acc" style="align-self:flex-start">
+    <div class="hd" style="color:#9FB0C8">▸ 복구 큐 <span class="badge">(3)</span></div>
+    <div class="hd" style="color:#9FB0C8">▸ 경고 센터 <span class="badge">⚠ 2</span></div>
+  </div>
+</div>
+<p class="hint">왼쪽: 상세 패널 섹션이 아코디언 — 접힘 상태는 편을 바꿔도 유지. 오른쪽: 상주 패널이 여럿이면 활성 1개 외에는 헤더+뱃지로 자동 접힘 — 340px가 절대 안 넘침.</p>
+
+<h2>3. 행 그룹 접기 (0.7 ICN)</h2>
+<div class="panel rows">
+  <div class="row grp"><div class="lbl">▾ T1 게이트 G1~G12</div></div>
+  <div class="row"><div class="lbl">GATE G1</div><div class="lane"><span class="b" style="left:8%">KE001→KE002</span></div></div>
+  <div class="row"><div class="lbl">GATE G2</div><div class="lane"><span class="b" style="left:30%">OZ101→OZ102</span></div></div>
+  <div class="row grp"><div class="lbl" style="width:150px">▸ T2 게이트 G13~G24</div>
+    <div class="mini"><span class="warnmark">⚠1</span><div class="bar"><i></i></div><span style="font-size:10px;color:#6B7A94">점유 64%</span></div></div>
+  <div class="row grp"><div class="lbl" style="width:150px">▸ 탑승동 G25~G30</div>
+    <div class="mini"><div class="bar"><i style="width:31%"></i></div><span style="font-size:10px;color:#6B7A94">점유 31%</span></div></div>
+</div>
+<p class="hint">접힌 그룹은 요약 1줄(경고 뱃지+점유 미니바)로. 경고 있는 그룹은 접혀 있어도 앰버 마커. GMP/CJU는 그룹이 하나라 지금과 동일.</p>
+
+<div class="review">
+  <h3>검토 포인트</h3>
+  ① 항공사 6색 — 실제 브랜드색 근사 vs 지금 같은 파스텔 통일 (현재안: 파스텔)<br>
+  ② 항공사 태그 기본 꺼짐 + 계약편만 상시 표시 — 동의? (대안: 전 편 상시)<br>
+  ③ ICN 행 그룹 단위 — 터미널별(현재안) vs 활주로 근접도별
+</div>
+
+</body>
+</html>

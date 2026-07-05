@@ -29,6 +29,14 @@ internal sealed class FlightRotationState
 
     public bool NoGateAvailableHoldEmitted { get; set; }
 
+    public bool StandOverlapHoldActive { get; set; }
+
+    public bool StandOverlapMaterializedEmitted { get; set; }
+
+    public TimeSpan? StandOverlapHoldStartedAt { get; set; }
+
+    public string? StandOverlapHoldStandId { get; set; }
+
     public int PassengerCount { get; }
 
     public PassengerPhase? PassengerPhase { get; set; }

@@ -270,7 +270,7 @@ public partial class TowerViewControl : Control
 
             if (boardStand?.HasBusQueue == true)
             {
-                DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X - 10.0f, rect.Position.Y - 12.0f), "⏸ BusQueue", HorizontalAlignment.Left, 96.0f, 10, new Color("#F7D693"));
+                DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X - 10.0f, rect.Position.Y - 12.0f), "⏸ 버스 대기", HorizontalAlignment.Left, 96.0f, 10, new Color("#F7D693"));
             }
 
             if (stand.PenaltyMinutes > 0)
