@@ -1,0 +1,39 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AirportTycoon.Core", "src\AirportTycoon.Core\AirportTycoon.Core.csproj", "{F8CB88EC-B542-4F04-8B41-3D9483B202D5}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AirportTycoon.Core.Tests", "src\AirportTycoon.Core.Tests\AirportTycoon.Core.Tests.csproj", "{EFEF4E95-30AF-414D-BA4E-11E6B1947C2D}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AirportTycoon.Game", "src\AirportTycoon.Game\AirportTycoon.Game.csproj", "{69CAB87C-B7C8-4316-AB0A-65A50B602BBC}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ReplayRunner", "tools\ReplayRunner\ReplayRunner.csproj", "{B0B8A03B-17E9-4C62-9C55-C7730E1524EF}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{F8CB88EC-B542-4F04-8B41-3D9483B202D5}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F8CB88EC-B542-4F04-8B41-3D9483B202D5}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F8CB88EC-B542-4F04-8B41-3D9483B202D5}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F8CB88EC-B542-4F04-8B41-3D9483B202D5}.Release|Any CPU.Build.0 = Release|Any CPU
+		{EFEF4E95-30AF-414D-BA4E-11E6B1947C2D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{EFEF4E95-30AF-414D-BA4E-11E6B1947C2D}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{EFEF4E95-30AF-414D-BA4E-11E6B1947C2D}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{EFEF4E95-30AF-414D-BA4E-11E6B1947C2D}.Release|Any CPU.Build.0 = Release|Any CPU
+		{69CAB87C-B7C8-4316-AB0A-65A50B602BBC}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{69CAB87C-B7C8-4316-AB0A-65A50B602BBC}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{69CAB87C-B7C8-4316-AB0A-65A50B602BBC}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{69CAB87C-B7C8-4316-AB0A-65A50B602BBC}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B0B8A03B-17E9-4C62-9C55-C7730E1524EF}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B0B8A03B-17E9-4C62-9C55-C7730E1524EF}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B0B8A03B-17E9-4C62-9C55-C7730E1524EF}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B0B8A03B-17E9-4C62-9C55-C7730E1524EF}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+EndGlobal

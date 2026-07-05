@@ -1,0 +1,21 @@
+; Engine configuration file.
+; 편집 전에는 Godot 에디터로 백업을 권장한다.
+config_version=5
+
+[application]
+
+config/name="AirportTycoon"
+run/main_scene="res://Main.tscn"
+config/features=PackedStringArray("4.4", "C#", "Forward Plus")
+boot_splash/show_image=false
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="keep"
+
+[dotnet]
+
+project/assembly_name="AirportTycoon.Game"

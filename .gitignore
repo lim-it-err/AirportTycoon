@@ -1,0 +1,17 @@
+# Godot
+.godot/
+*.import
+export_presets.cfg
+
+# .NET
+bin/
+obj/
+*.user
+
+# 런타임 산출물
+logs/
+
+# OS/IDE
+.vs/
+.vscode/
+Thumbs.db

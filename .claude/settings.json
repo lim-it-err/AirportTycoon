@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"$CLAUDE_PROJECT_DIR/tools/board-status.ps1\"",
+            "timeout": 30,
+            "statusMessage": "티켓 보드 확인 중"
+          }
+        ]
+      }
+    ]
+  }
+}

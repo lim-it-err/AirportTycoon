@@ -1,0 +1,28 @@
+{
+  "scenarioId": "gmp-day1",
+  "runwayId": "RWY14R",
+  "startTime": "06:00",
+  "endTime": "23:00",
+  "rotations": [
+    { "rotationId": "ROT-GMP-001", "aircraftId": "HL8311", "arrivalFlightNumber": "KE1201", "departureFlightNumber": "KE1202", "arrivalSlotTime": "06:00", "departureSlotTime": "06:45", "minimumTurnaroundMinutes": 35 },
+    { "rotationId": "ROT-GMP-002", "aircraftId": "HL8081", "arrivalFlightNumber": "OZ8901", "departureFlightNumber": "OZ8902", "arrivalSlotTime": "06:30", "departureSlotTime": "07:15", "minimumTurnaroundMinutes": 35 },
+    { "rotationId": "ROT-GMP-003", "aircraftId": "HL8223", "arrivalFlightNumber": "7C1501", "departureFlightNumber": "7C1502", "arrivalSlotTime": "07:00", "departureSlotTime": "07:45", "minimumTurnaroundMinutes": 35 },
+    { "rotationId": "ROT-GMP-004", "aircraftId": "HL7211", "arrivalFlightNumber": "LJ3101", "departureFlightNumber": "LJ3102", "arrivalSlotTime": "07:30", "departureSlotTime": "08:15", "minimumTurnaroundMinutes": 35 },
+    { "rotationId": "ROT-GMP-005", "aircraftId": "HL8055", "arrivalFlightNumber": "TW7101", "departureFlightNumber": "TW7102", "arrivalSlotTime": "08:00", "departureSlotTime": "08:45", "minimumTurnaroundMinutes": 35 },
+    { "rotationId": "ROT-GMP-006", "aircraftId": "HL8345", "arrivalFlightNumber": "BX8201", "departureFlightNumber": "BX8202", "arrivalSlotTime": "08:30", "departureSlotTime": "09:15", "minimumTurnaroundMinutes": 35 },
+    { "rotationId": "ROT-GMP-007", "aircraftId": "HL7561", "arrivalFlightNumber": "KE1203", "departureFlightNumber": "KE1204", "arrivalSlotTime": "09:00", "departureSlotTime": "09:45", "minimumTurnaroundMinutes": 35 },
+    { "rotationId": "ROT-GMP-008", "aircraftId": "HL8097", "arrivalFlightNumber": "OZ8903", "departureFlightNumber": "OZ8904", "arrivalSlotTime": "09:30", "departureSlotTime": "10:15", "minimumTurnaroundMinutes": 35 },
+    { "rotationId": "ROT-GMP-009", "aircraftId": "HL8229", "arrivalFlightNumber": "7C1503", "departureFlightNumber": "7C1504", "arrivalSlotTime": "10:00", "departureSlotTime": "10:45", "minimumTurnaroundMinutes": 35 },
+    { "rotationId": "ROT-GMP-010", "aircraftId": "HL7217", "arrivalFlightNumber": "LJ3103", "departureFlightNumber": "LJ3104", "arrivalSlotTime": "10:30", "departureSlotTime": "11:15", "minimumTurnaroundMinutes": 35 },
+    { "rotationId": "ROT-GMP-011", "aircraftId": "HL8061", "arrivalFlightNumber": "TW7103", "departureFlightNumber": "TW7104", "arrivalSlotTime": "11:00", "departureSlotTime": "11:45", "minimumTurnaroundMinutes": 35 },
+    { "rotationId": "ROT-GMP-012", "aircraftId": "HL8349", "arrivalFlightNumber": "BX8203", "departureFlightNumber": "BX8204", "arrivalSlotTime": "11:30", "departureSlotTime": "12:15", "minimumTurnaroundMinutes": 35 },
+    { "rotationId": "ROT-GMP-013", "aircraftId": "HL7565", "arrivalFlightNumber": "KE1205", "departureFlightNumber": "KE1206", "arrivalSlotTime": "12:00", "departureSlotTime": "12:45", "minimumTurnaroundMinutes": 35 },
+    { "rotationId": "ROT-GMP-014", "aircraftId": "HL8101", "arrivalFlightNumber": "OZ8905", "departureFlightNumber": "OZ8906", "arrivalSlotTime": "12:30", "departureSlotTime": "13:15", "minimumTurnaroundMinutes": 35 },
+    { "rotationId": "ROT-GMP-015", "aircraftId": "HL8235", "arrivalFlightNumber": "7C1505", "departureFlightNumber": "7C1506", "arrivalSlotTime": "13:00", "departureSlotTime": "13:45", "minimumTurnaroundMinutes": 35 },
+    { "rotationId": "ROT-GMP-016", "aircraftId": "HL7223", "arrivalFlightNumber": "LJ3105", "departureFlightNumber": "LJ3106", "arrivalSlotTime": "13:30", "departureSlotTime": "14:15", "minimumTurnaroundMinutes": 35 },
+    { "rotationId": "ROT-GMP-017", "aircraftId": "HL8071", "arrivalFlightNumber": "TW7105", "departureFlightNumber": "TW7106", "arrivalSlotTime": "21:10", "departureSlotTime": "21:55", "minimumTurnaroundMinutes": 35 },
+    { "rotationId": "ROT-GMP-018", "aircraftId": "HL8355", "arrivalFlightNumber": "BX8205", "departureFlightNumber": "BX8206", "arrivalSlotTime": "21:35", "departureSlotTime": "22:20", "minimumTurnaroundMinutes": 35 },
+    { "rotationId": "ROT-GMP-019", "aircraftId": "HL7571", "arrivalFlightNumber": "KE1207", "departureFlightNumber": "KE1208", "arrivalSlotTime": "22:00", "departureSlotTime": "22:45", "minimumTurnaroundMinutes": 35 },
+    { "rotationId": "ROT-GMP-020", "aircraftId": "HL8107", "arrivalFlightNumber": "OZ8907", "departureFlightNumber": "OZ8908", "arrivalSlotTime": "22:15", "departureSlotTime": "23:00", "minimumTurnaroundMinutes": 35 }
+  ]
+}

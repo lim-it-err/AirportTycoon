@@ -1,0 +1,18 @@
+{
+  "scenarioId": "m0-basic",
+  "runwayId": "RWY07",
+  "startTime": "06:00",
+  "endTime": "23:00",
+  "rotations": [
+    { "rotationId": "ROT-001", "aircraftId": "HL1001", "arrivalFlightNumber": "AT1001", "departureFlightNumber": "AT1002", "arrivalSlotTime": "06:00", "departureSlotTime": "06:40", "minimumTurnaroundMinutes": 35 },
+    { "rotationId": "ROT-002", "aircraftId": "HL1002", "arrivalFlightNumber": "AT1003", "departureFlightNumber": "AT1004", "arrivalSlotTime": "06:45", "departureSlotTime": "07:25", "minimumTurnaroundMinutes": 35 },
+    { "rotationId": "ROT-003", "aircraftId": "HL1003", "arrivalFlightNumber": "AT1005", "departureFlightNumber": "AT1006", "arrivalSlotTime": "07:30", "departureSlotTime": "08:10", "minimumTurnaroundMinutes": 35 },
+    { "rotationId": "ROT-004", "aircraftId": "HL1004", "arrivalFlightNumber": "AT1007", "departureFlightNumber": "AT1008", "arrivalSlotTime": "08:15", "departureSlotTime": "08:55", "minimumTurnaroundMinutes": 35 },
+    { "rotationId": "ROT-005", "aircraftId": "HL1005", "arrivalFlightNumber": "AT1009", "departureFlightNumber": "AT1010", "arrivalSlotTime": "09:00", "departureSlotTime": "09:40", "minimumTurnaroundMinutes": 35 },
+    { "rotationId": "ROT-006", "aircraftId": "HL1006", "arrivalFlightNumber": "AT1011", "departureFlightNumber": "AT1012", "arrivalSlotTime": "09:45", "departureSlotTime": "10:25", "minimumTurnaroundMinutes": 35 },
+    { "rotationId": "ROT-007", "aircraftId": "HL1007", "arrivalFlightNumber": "AT1013", "departureFlightNumber": "AT1014", "arrivalSlotTime": "10:30", "departureSlotTime": "11:10", "minimumTurnaroundMinutes": 35 },
+    { "rotationId": "ROT-008", "aircraftId": "HL1008", "arrivalFlightNumber": "AT1015", "departureFlightNumber": "AT1016", "arrivalSlotTime": "11:15", "departureSlotTime": "11:55", "minimumTurnaroundMinutes": 35 },
+    { "rotationId": "ROT-009", "aircraftId": "HL1009", "arrivalFlightNumber": "AT1017", "departureFlightNumber": "AT1018", "arrivalSlotTime": "12:00", "departureSlotTime": "12:40", "minimumTurnaroundMinutes": 35 },
+    { "rotationId": "ROT-010", "aircraftId": "HL1010", "arrivalFlightNumber": "AT1019", "departureFlightNumber": "AT1020", "arrivalSlotTime": "12:45", "departureSlotTime": "13:25", "minimumTurnaroundMinutes": 35 }
+  ]
+}

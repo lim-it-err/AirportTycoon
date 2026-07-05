@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>DES-002 관제탑 뷰 목업 v0.1</title>
+<style>
+  :root {
+    --bg:#0E1420; --panel:#141C2C; --line:#24314A; --grid:#1A2438;
+    --txt:#C9D4E5; --dim:#5A6A85; --mono:"Cascadia Mono","D2Coding",Consolas,monospace;
+    --active:#35C4D7; --amber:#E5A93D; --red:#E05252;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{background:var(--bg);color:var(--txt);font-family:"Malgun Gothic",sans-serif;font-size:13px;overflow:hidden}
+
+  /* HUD */
+  .hud{display:flex;align-items:center;gap:18px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);height:48px}
+  .clock{font-family:var(--mono);font-size:24px;font-weight:bold;letter-spacing:2px}
+  .speed{display:flex;gap:4px}
+  .speed button{background:var(--grid);border:1px solid var(--line);color:var(--dim);font-family:var(--mono);padding:3px 9px;cursor:pointer;border-radius:3px}
+  .speed button.on{color:var(--active);border-color:var(--active)}
+  .stat{font-family:var(--mono);color:var(--dim)} .stat b{color:var(--txt)}
+  .curfew{margin-left:auto;font-family:var(--mono);color:var(--dim)}
+  .vtoggle{display:flex;border:1px solid var(--line);border-radius:4px;overflow:hidden}
+  .vtoggle span{padding:5px 14px;cursor:pointer;font-size:12px}
+  .vtoggle .on{background:var(--grid);color:var(--active)}
+  .vtoggle .off{color:var(--dim)}
+
+  /* 토스트 */
+  .toasts{position:absolute;top:56px;right:14px;display:flex;flex-direction:column;gap:6px;z-index:20;width:300px}
+  .toast{display:flex;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--amber);border-left:4px solid var(--amber);
+    border-radius:4px;padding:8px 10px;font-size:12px}
+  .toast.info{border-color:var(--line);border-left-color:#5B7290}
+  .toast button{margin-left:auto;background:none;border:1px solid var(--line);color:var(--active);padding:2px 8px;border-radius:3px;cursor:pointer;font-size:11px}
+
+  /* 공항 탑다운 (김포 도식) */
+  .apron{position:relative;height:calc(100vh - 48px - 64px);background:
+    radial-gradient(ellipse at 50% 40%, #111A2B 0%, var(--bg) 75%)}
+  svg.map{width:100%;height:100%}
+  .rwy{fill:#1C2740;stroke:#31415F;stroke-width:1}
+  .rwy-label{fill:#5A6A85;font-family:var(--mono);font-size:11px}
+  .twy{stroke:#24314A;stroke-width:6;fill:none}
+  .term{fill:#182238;stroke:#2A3A54;stroke-width:1}
+  .plane{font-size:15px;cursor:pointer}
+  .plane text.tag{font-family:var(--mono);font-size:9px;fill:#8FA3C0}
+  .plane.queued text.tag{fill:var(--amber)}
+  .bus{font-size:11px}
+
+  /* 미니 타임라인 */
+  .strip{position:absolute;bottom:0;left:0;right:0;height:64px;background:var(--panel);border-top:1px solid var(--line);display:flex}
+  .strip .summary{width:90px;display:flex;flex-direction:column;justify-content:center;align-items:center;border-right:1px solid var(--line);gap:2px}
+  .strip .summary .warnct{font-family:var(--mono);color:var(--amber);font-size:15px}
+  .strip .summary .cap{font-size:10px;color:var(--dim)}
+  .strip .lanes{flex:1;position:relative;cursor:pointer}
+  .strip .lane{position:relative;height:50%;border-bottom:1px solid var(--grid)}
+  .strip .lane .rl{position:absolute;left:6px;top:3px;font-family:var(--mono);font-size:9px;color:var(--dim)}
+  .mini{position:absolute;top:6px;height:16px;border-radius:2px;opacity:.4}
+  .mini.warn{opacity:1}
+  .m-ontime{background:#2A3A54}.m-amber{background:var(--amber)}.m-red{background:var(--red)}
+  .strip .tick{position:absolute;top:0;bottom:0;width:1px;background:var(--grid)}
+  .strip .ticklbl{position:absolute;bottom:2px;font-family:var(--mono);font-size:9px;color:var(--dim)}
+
+  .note{position:absolute;bottom:70px;left:10px;color:var(--dim);font-size:11px;background:rgba(10,15,24,.85);padding:5px 10px;border:1px solid var(--line);border-radius:4px;max-width:560px}
+</style>
+</head>
+<body>
+
+<div class="hud">
+  <span class="clock">06:42</span>
+  <span class="speed"><button>⏸</button><button class="on">1×</button><button>4×</button><button>16×</button></span>
+  <span class="stat">OTP <b>87%</b></span>
+  <span class="stat">만족도 <b>72</b></span>
+  <span class="stat">평판 <b>B</b></span>
+  <span class="curfew">GMP D+3 · 커퓨 <b style="color:var(--txt)">-16:18</b></span>
+  <span class="vtoggle"><span class="on">관제탑</span><span class="off">보드</span></span>
+</div>
+
+<div class="toasts">
+  <div class="toast">⚠ <span>LJ301 지연 +12m (선행편)</span><button>점프</button></div>
+  <div class="toast info">ℹ <span>KE1201 착륙 완료 (정시)</span><button>점프</button></div>
+</div>
+
+<div class="apron">
+  <svg class="map" viewBox="0 0 1200 560" preserveAspectRatio="xMidYMid meet">
+    <!-- 활주로 2본 (김포 14R/32L, 14L/32R 도식화) -->
+    <g transform="rotate(-14 600 280)">
+      <rect class="rwy" x="150" y="180" width="820" height="26"/>
+      <text class="rwy-label" x="160" y="172">14R ————————————— 32L</text>
+      <rect class="rwy" x="230" y="300" width="820" height="26"/>
+      <text class="rwy-label" x="240" y="292">14L ————————————— 32R</text>
+      <!-- 유도로 -->
+      <path class="twy" d="M 300 206 L 300 300"/>
+      <path class="twy" d="M 500 206 L 500 300"/>
+      <path class="twy" d="M 700 206 L 700 300"/>
+      <path class="twy" d="M 900 206 L 900 300"/>
+      <path class="twy" d="M 300 326 L 300 400 L 950 400 L 950 326"/>
+    </g>
+    <!-- 터미널/주기장 -->
+    <rect class="term" x="380" y="430" width="440" height="60" rx="6"/>
+    <text class="rwy-label" x="560" y="468">TERMINAL</text>
+    <circle cx="420" cy="415" r="3" fill="#2A3A54"/><circle cx="500" cy="415" r="3" fill="#2A3A54"/>
+    <circle cx="580" cy="415" r="3" fill="#2A3A54"/><circle cx="660" cy="415" r="3" fill="#2A3A54"/>
+
+    <!-- 항공기 -->
+    <g class="plane" transform="translate(505,240) rotate(76)"><text>✈</text><text class="tag" transform="rotate(-76)" x="8" y="-6">OZ8921</text></g>
+    <g class="plane" transform="translate(575,412)"><text>✈</text><text class="tag" x="14" y="-2">KE1201</text></g>
+    <g class="plane queued" transform="translate(658,384) rotate(90)"><text>✈</text><text class="tag" transform="rotate(-90)" x="6" y="-8">7C110 ⏸</text></g>
+    <g class="plane queued" transform="translate(700,384) rotate(90)"><text>✈</text><text class="tag" transform="rotate(-90)" x="6" y="-8">LJ301 ⏸</text></g>
+    <!-- 버스 -->
+    <g class="bus" transform="translate(760,440)"><text>🚌</text></g>
+  </svg>
+
+  <div class="note">
+    DES-002 목업 v0.1 — 검토 포인트: ① HUD 정보 밀도(더 뺄 것?) ② 유도로 대기 기체(⏸ 태그) 표현 ③ 미니 타임라인의 문제 블록(진한 색)만 강조하는 방식 ④ 토스트 위치/스택.
+    실제 지형 비율/기체 이동은 구현 시 결정. 클릭: 미니 타임라인 → 보드 뷰 점프 (목업에선 비활성).
+  </div>
+
+  <div class="strip">
+    <div class="summary"><span class="warnct">⚠ 2</span><span class="cap">+30분 내 문제</span></div>
+    <div class="lanes">
+      <div class="lane"><span class="rl">14R</span>
+        <div class="mini m-ontime" style="left:4%;width:5%"></div>
+        <div class="mini m-amber warn" style="left:14%;width:6%"></div>
+        <div class="mini m-ontime" style="left:30%;width:5%"></div>
+        <div class="mini m-ontime" style="left:55%;width:5%"></div>
+      </div>
+      <div class="lane" style="border-bottom:none"><span class="rl">14L</span>
+        <div class="mini m-amber warn" style="left:8%;width:7%"></div>
+        <div class="mini m-ontime" style="left:38%;width:5%"></div>
+        <div class="mini m-ontime" style="left:70%;width:5%"></div>
+      </div>
+      <div class="tick" style="left:33.3%"></div><span class="ticklbl" style="left:33.5%">+10m</span>
+      <div class="tick" style="left:66.6%"></div><span class="ticklbl" style="left:66.8%">+20m</span>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>

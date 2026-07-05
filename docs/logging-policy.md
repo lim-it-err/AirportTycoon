@@ -1,0 +1,46 @@
+문서 상태: 작성완료
+
+# 로깅 정책
+
+목적: **Claude가 게임을 눈으로 보지 않고도 로그만으로 기능을 검증**할 수 있어야 한다.
+로그는 디버깅 수단이자 QA 리뷰의 1차 증거물이다.
+
+## 구조
+
+- Core 는 로깅 프레임워크에 직접 의존하지 않는다. `ISimEventSink` 인터페이스로 이벤트를 내보내고, 구현체(파일 기록, 콘솔, 테스트용 인메모리)는 바깥에서 주입한다.
+- 출력 위치: `logs/session-{yyyyMMdd-HHmmss}/`
+  - `sim.jsonl` — 시뮬레이션 이벤트 (JSONL, 1줄 = 1이벤트)
+  - `game.log` — Godot 쪽 일반 로그 (부팅, 씬, 입력, 에러)
+  - `crash.txt` — 미처리 예외 시 스택 + 마지막 시뮬 이벤트 200줄
+- `logs/` 는 gitignore 대상.
+
+## sim.jsonl 이벤트 형식
+
+```json
+{"t":"06:32:00","seq":1042,"type":"SlotAssigned","flight":"KE1201","runway":"RWY07","slot":"06:35"}
+{"t":"06:35:10","seq":1043,"type":"AircraftLanded","flight":"KE1201","runway":"RWY07","delayMin":3}
+{"t":"06:36:00","seq":1044,"type":"TaxiHold","flight":"KE1201","reason":"NoGateAvailable","at":"TWY-B2"}
+```
+
+규칙:
+
+- `t` 는 **시뮬 시간**(실시간 아님), `seq` 는 단조 증가 시퀀스.
+- 모든 상태 전이는 이벤트다: 슬롯 배정/변경, 착륙/이륙, 유도로 대기 시작/해제, 게이트 점유/해제, 턴어라운드 단계, 지연 이벤트 발생, 승객 탑승/버스 출발, 만족도 변동.
+- 대기(TaxiHold)에는 반드시 `reason` 을 넣는다 — "왜 안 움직이는가"는 UI와 QA 양쪽의 핵심 질문.
+- 이벤트 타입/필드를 추가·변경하면 이 문서의 목록도 같은 변경에서 갱신한다.
+
+## 결정성과 리플레이
+
+- Core 는 `ISimClock` + 시드 RNG만 사용한다 (`DateTime.Now`, 시드 없는 `Random` 금지).
+- 세션 시작 시 `logs/.../replay.json` 에 시드 + 시나리오 + 플레이어 입력 로그를 기록한다.
+- `dotnet run --project tools/ReplayRunner -- <replay.json>` 으로 같은 하루를 헤드리스 재실행 → 같은 `sim.jsonl` 이 나와야 한다 (결정성 테스트가 이를 검증).
+- 버그 신고 = replay.json 첨부. 재현 논쟁이 없어진다.
+
+## 레벨 가이드
+
+| 레벨 | 용도 |
+|---|---|
+| ERROR | 불변식 위반 (슬롯 이중 배정, 음수 승객 등) — 발생 즉시 버그 |
+| WARN | 게임적으로 나쁜 상황 (커퓨 위반 임박, 30분+ 대기) |
+| INFO | 위의 상태 전이 이벤트 전부 |
+| DEBUG | 경로 탐색, 스코어 계산 상세 — 기본 꺼짐 |

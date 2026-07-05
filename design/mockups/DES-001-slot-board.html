@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>DES-001 슬롯 보드 목업 v0.1</title>
+<style>
+  :root {
+    --bg: #0E1420; --panel: #141C2C; --line: #24314A; --grid: #1A2438;
+    --txt: #C9D4E5; --dim: #5A6A85; --mono: "Cascadia Mono", "D2Coding", Consolas, monospace;
+    --ontime: #5B7290; --active: #35C4D7; --amber: #E5A93D; --red: #E05252; --done: #3A4address660;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: var(--bg); color: var(--txt); font-family: "Malgun Gothic", sans-serif; font-size: 13px; }
+
+  /* ── HUD ───────────────────────────── */
+  .hud { display: flex; align-items: center; gap: 24px; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .hud .clock { font-family: var(--mono); font-size: 26px; font-weight: bold; letter-spacing: 2px; }
+  .hud .speed { display: flex; gap: 4px; }
+  .hud .speed button { background: var(--grid); border: 1px solid var(--line); color: var(--dim); font-family: var(--mono);
+    padding: 4px 10px; cursor: pointer; border-radius: 3px; }
+  .hud .speed button.on { color: var(--active); border-color: var(--active); }
+  .hud .stat { font-family: var(--mono); color: var(--dim); }
+  .hud .stat b { color: var(--txt); }
+  .hud .airport { margin-left: auto; font-family: var(--mono); color: var(--dim); }
+
+  /* ── 레이아웃 ─────────────────────── */
+  .wrap { display: flex; height: calc(100vh - 49px); }
+  .board { flex: 1; overflow: auto; position: relative; padding-bottom: 20px; }
+  .side { width: 300px; border-left: 1px solid var(--line); background: var(--panel); padding: 14px; overflow: auto; flex-shrink: 0; }
+
+  /* ── 시간축 / 행 ───────────────────── */
+  .timeaxis { display: flex; margin-left: 90px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 5; }
+  .timeaxis span { width: 220px; flex-shrink: 0; font-family: var(--mono); color: var(--dim); font-size: 11px; padding: 6px 0 4px 4px; border-left: 1px solid var(--grid); }
+  .row { display: flex; align-items: stretch; border-bottom: 1px solid var(--grid); height: 44px; position: relative; }
+  .row.gatehdr { height: 26px; background: #10192A; }
+  .row.gatehdr .lbl { color: var(--dim); font-size: 11px; border-right: none; }
+  .row .lbl { width: 90px; flex-shrink: 0; font-family: var(--mono); font-size: 12px; color: var(--dim);
+    display: flex; align-items: center; padding-left: 10px; border-right: 1px solid var(--line); position: sticky; left: 0; background: var(--bg); z-index: 4; }
+  .lane { position: relative; width: 1320px; /* 06:00~09:00, 1분=7.33px */ background:
+    repeating-linear-gradient(90deg, var(--grid) 0, var(--grid) 1px, transparent 1px, transparent 36.67px); }
+
+  /* ── 편 블록 ───────────────────────── */
+  .blk { position: absolute; top: 7px; height: 30px; border-radius: 3px; font-family: var(--mono); font-size: 11px;
+    display: flex; align-items: center; padding: 0 6px; gap: 4px; cursor: pointer; border: 1px solid transparent; white-space: nowrap; overflow: visible; }
+  .blk:hover, .blk.sel { border-color: var(--txt); z-index: 3; }
+  .blk .badge { font-size: 10px; padding: 0 4px; border-radius: 2px; background: rgba(0,0,0,.35); }
+  .ontime  { background: #2A3A54; color: #9FB2CE; }
+  .active  { background: #10424B; color: var(--active); border-color: #1E6B77; }
+  .delay   { background: #4A3616; color: var(--amber); }
+  .danger  { background: #4A1F1F; color: #F09090; animation: blink 1s 2; }
+  .waiting { color: var(--amber); background: repeating-linear-gradient(45deg, #3A2E14 0 6px, #2C2410 6px 12px); }
+  .done    { background: #1A2233; color: #46556E; }
+  .cancel  { background: #1A2233; color: #46556E; text-decoration: line-through; }
+  .lock::after { content: "🔒"; font-size: 9px; }
+  @keyframes blink { 50% { border-color: var(--red); } }
+
+  /* ── 현재시각 / 과거 딤 ────────────── */
+  .nowline { position: absolute; top: 0; bottom: 0; left: calc(90px + 308px); width: 2px; background: var(--active); z-index: 6; opacity: .8; }
+  .nowline::before { content: "06:42"; position: absolute; top: 2px; left: 4px; font-family: var(--mono); font-size: 10px; color: var(--active); }
+  .pastdim { position: absolute; top: 0; bottom: 0; left: 90px; width: 308px; background: rgba(8,11,18,.55); z-index: 2; pointer-events: none; }
+
+  /* ── 기체 연결선 ───────────────────── */
+  svg.conn { position: absolute; left: 90px; top: 0; width: 1320px; height: 100%; pointer-events: none; z-index: 1; }
+  svg.conn path { stroke: #46688F; stroke-width: 1.5; fill: none; stroke-dasharray: 4 3; }
+
+  /* ── 사이드 패널 ───────────────────── */
+  .side h3 { font-family: var(--mono); font-size: 14px; color: var(--txt); margin-bottom: 8px; }
+  .side .kv { display: grid; grid-template-columns: 84px 1fr; row-gap: 5px; font-size: 12px; margin-bottom: 14px; }
+  .side .kv dt { color: var(--dim); } .side .kv dd { font-family: var(--mono); }
+  .side .warnbox { background: #3A2E14; border: 1px solid var(--amber); color: var(--amber); border-radius: 4px; padding: 8px; font-size: 12px; margin-bottom: 14px; }
+  .side h4 { font-size: 11px; color: var(--dim); border-top: 1px solid var(--line); padding-top: 10px; margin-bottom: 6px; }
+  .feed { list-style: none; font-size: 11.5px; }
+  .feed li { padding: 4px 0; border-bottom: 1px dashed var(--grid); }
+  .feed .t { font-family: var(--mono); color: var(--dim); margin-right: 6px; }
+  .feed .warn { color: var(--amber); } .feed .info { color: var(--txt); }
+
+  .note { position: fixed; bottom: 0; left: 0; right: 300px; background: #0A0F18; border-top: 1px solid var(--line);
+    color: var(--dim); font-size: 11px; padding: 5px 12px; }
+</style>
+</head>
+<body>
+
+<div class="hud">
+  <span class="clock">06:42</span>
+  <span class="speed"><button>⏸</button><button class="on">1×</button><button>4×</button><button>16×</button></span>
+  <span class="stat">OTP <b>87%</b></span>
+  <span class="stat">만족도 <b>72</b></span>
+  <span class="stat">평판 <b>B</b></span>
+  <span class="airport">GMP 김포 · D+3 · 커퓨 23:00</span>
+</div>
+
+<div class="wrap">
+  <div class="board">
+    <div class="timeaxis">
+      <span>06:00</span><span>06:30</span><span>07:00</span><span>07:30</span><span>08:00</span><span>08:30</span>
+    </div>
+
+    <div style="position:relative">
+      <svg class="conn" width="1320" height="230">
+        <!-- KE1201 도착(RWY 14R) → KE1202 출발(RWY 14R) 로테이션 커넥터 -->
+        <path d="M 145 30 C 260 90, 430 90, 555 30"/>
+      </svg>
+
+      <div class="row"><div class="lbl">RWY 14R</div><div class="lane">
+        <div class="blk done"    style="left:110px; width:60px"  data-f="ke1201">▼KE1201 ✓</div>
+        <div class="blk delay"   style="left:381px; width:66px"  data-f="lj301">▲LJ301 <span class="badge">+12m</span></div>
+        <div class="blk ontime"  style="left:550px; width:66px"  data-f="ke1202">▲KE1202</div>
+        <div class="blk danger"  style="left:1173px; width:80px" data-f="ke1204">▲KE1204 <span class="badge">+35m</span></div>
+      </div></div>
+
+      <div class="row"><div class="lbl">RWY 32L</div><div class="lane">
+        <div class="blk cancel"  style="left:183px; width:66px"  data-f="bx8802">▲BX8802 ✕</div>
+        <div class="blk active lock" style="left:293px; width:60px" data-f="oz8921">▼OZ8921 ▶</div>
+        <div class="blk waiting" style="left:477px; width:74px"  data-f="c7110">▲7C110 ⏸</div>
+        <div class="blk ontime"  style="left:660px; width:60px"  data-f="tw701">▼TW701</div>
+      </div></div>
+
+      <div class="row gatehdr"><div class="lbl">GATES</div><div class="lane"></div></div>
+
+      <div class="row"><div class="lbl">GATE 1</div><div class="lane">
+        <div class="blk waiting" style="left:330px; width:260px" data-f="c7110">7C110 게이트 점유 — 출발 슬롯 대기</div>
+      </div></div>
+
+      <div class="row"><div class="lbl">GATE 2</div><div class="lane">
+        <div class="blk active"  style="left:147px; width:400px" data-f="ke1201">KE1201→KE1202 턴어라운드 ▶</div>
+      </div></div>
+
+      <div class="row"><div class="lbl">RMT 1 🚌</div><div class="lane">
+        <div class="blk ontime"  style="left:680px; width:290px" data-f="tw701">TW701 (버스 +8m)</div>
+      </div></div>
+
+      <div class="pastdim"></div>
+      <div class="nowline" style="top:0; bottom:0;"></div>
+    </div>
+  </div>
+
+  <div class="side">
+    <h3 id="p-title">▲LJ301 → CJU</h3>
+    <dl class="kv" id="p-kv">
+      <dt>상태</dt><dd style="color:var(--amber)">지연 +12m</dd>
+      <dt>기종</dt><dd>B737-800 (189석)</dd>
+      <dt>승객</dt><dd>174명</dd>
+      <dt>슬롯</dt><dd>06:50 → 07:02 (예상)</dd>
+      <dt>기체 연결</dt><dd>← ▼LJ300 (06:10 도착)</dd>
+    </dl>
+    <div class="warnbox" id="p-warn">⏸ 대기 사유: 선행 도착편 지연으로 턴어라운드 미충족.<br>예상 대기 <b>7분</b>. 07:00 슬롯으로 재배정 권장.</div>
+
+    <h4>이벤트 피드</h4>
+    <ul class="feed">
+      <li><span class="t">06:38</span><span class="warn">⚠ 기상 예고: 07:10부터 강풍, 활주로 용량 12→9편/h</span></li>
+      <li><span class="t">06:31</span><span class="warn">LJ301 지연 발생 (+12m, 선행편)</span></li>
+      <li><span class="t">06:25</span><span class="info">BX8802 결항 (기재 결함)</span></li>
+      <li><span class="t">06:15</span><span class="info">KE1201 착륙 완료 (정시)</span></li>
+    </ul>
+  </div>
+</div>
+
+<div class="note">
+  DES-001 목업 v0.1 — 검토 포인트: ① 상태 색상 7종 구분 가독성 ② 활주로 행에 도착(▼)/출발(▲) 공존 방식 ③ 게이트 행 정보량 ④ 우측 패널 구성. 드래그 재배정/전파 프리뷰는 정적 목업이라 미표현 (DES-001 §3 참조).
+</div>
+
+<script>
+  // 목업 상호작용: 블록 클릭 → 선택 표시만 (패널 데이터 전환은 구현 범위)
+  document.querySelectorAll('.blk').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('.blk').forEach(x => x.classList.remove('sel'));
+    document.querySelectorAll('[data-f="' + b.dataset.f + '"]').forEach(x => x.classList.add('sel'));
+  }));
+</script>
+</body>
+</html>
