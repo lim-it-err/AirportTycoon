@@ -8,6 +8,9 @@ public sealed class M0Simulation
 {
     private const int MaximumSatisfactionScore = 100;
     private const int RemoteStandPenaltyScore = 3;
+    private const int DiversionAcceptanceRevenueBonus = 2_000_000;
+    private const int DiversionAcceptanceReputationDelta = 3;
+    private const int DiversionRejectionReputationDelta = -2;
     private static readonly TimeSpan StandPlanBuffer = TimeSpan.FromMinutes(5);
     private readonly ISimClock _clock;
     private readonly IRng _rng;
@@ -15,6 +18,7 @@ public sealed class M0Simulation
     private readonly ISimEventSink _eventSink;
     private readonly IReplayCommandSink? _replayCommandSink;
     private readonly List<FlightRotationState> _rotationStates;
+    private readonly List<DiversionRequestState> _diversionStates;
     private readonly RunwaySlotTable _slotTable;
     private readonly Dictionary<string, StandDefinition> _standsById;
     private readonly Dictionary<string, AircraftTypeDefinition> _aircraftTypesById;
@@ -54,6 +58,10 @@ public sealed class M0Simulation
         _rotationStates = scenario.Rotations
             .Select(plan => new FlightRotationState(plan, ResolveArrivalDelayMinutes(plan, _rng), ResolvePassengerCount(plan)))
             .OrderBy(state => state.Plan.ArrivalSlotTime)
+            .ToList();
+        _diversionStates = scenario.DiversionRequests
+            .Select(request => new DiversionRequestState(request))
+            .OrderBy(state => state.Definition.RequestTime)
             .ToList();
 
         InitializeSlotAssignments();
@@ -114,6 +122,80 @@ public sealed class M0Simulation
     public bool IsSessionComplete => _sessionFinished;
 
     public TimeSpan CurrentTime => _clock.CurrentTime;
+
+    public IReadOnlyList<DiversionRequestSnapshot> GetDiversionRequests()
+    {
+        return _diversionStates
+            .Select(state => new DiversionRequestSnapshot(
+                state.Definition,
+                state.Status,
+                state.RequestEmitted,
+                state.AssignedSlot))
+            .ToArray();
+    }
+
+    public DiversionDecisionResult AcceptDiversion(string requestId)
+    {
+        _replayCommandSink?.Record(new ReplayCommand(_clock.CurrentTime, ReplayCommandType.AcceptDiversion, requestId: requestId));
+
+        var state = FindDiversionState(requestId);
+        if (!CanApplyDiversionDecision(state, out var rejectionReason))
+        {
+            EmitDiversionDecisionRejected(state, "Accept", rejectionReason);
+            return new DiversionDecisionResult(false, rejectionReason);
+        }
+
+        var assignedSlot = FindNextDiversionArrivalSlot(Max(_clock.CurrentTime, state.Definition.RequestTime), state.Definition.FuelDeadline);
+        if (!assignedSlot.HasValue)
+        {
+            rejectionReason = "FuelDeadlineExceeded";
+            EmitDiversionDecisionRejected(state, "Accept", rejectionReason);
+            return new DiversionDecisionResult(false, rejectionReason);
+        }
+
+        if (!_slotTable.TryAssign(state.Definition.ArrivalFlightNumber, assignedSlot.Value, RunwayOperationType.Arrival, _clock.CurrentTime, out rejectionReason))
+        {
+            EmitDiversionDecisionRejected(state, "Accept", rejectionReason ?? "SlotUnavailable");
+            return new DiversionDecisionResult(false, rejectionReason);
+        }
+
+        var rotationState = CreateAcceptedDiversionRotation(state, assignedSlot.Value);
+        _rotationStates.Add(rotationState);
+        _rotationStates.Sort((left, right) => left.Plan.ArrivalSlotTime.CompareTo(right.Plan.ArrivalSlotTime));
+        state.Status = DiversionRequestStatus.Accepted;
+        state.AssignedSlot = assignedSlot.Value;
+
+        EmitSlotAssigned(state.Definition.ArrivalFlightNumber, assignedSlot.Value, RunwayOperationType.Arrival);
+        EmitEvent("DiversionAccepted", new[]
+        {
+            SimEventField.FromString("requestId", state.Definition.RequestId),
+            SimEventField.FromString("flight", state.Definition.ArrivalFlightNumber),
+            SimEventField.FromString("origin", state.Definition.Origin),
+            SimEventField.FromString("aircraftType", state.Definition.AircraftTypeId),
+            SimEventField.FromNumber("passengers", state.Definition.PassengerCount),
+            SimEventField.FromString("slot", assignedSlot.Value.ToString(@"hh\:mm")),
+            SimEventField.FromNumber("revenueBonus", DiversionAcceptanceRevenueBonus),
+            SimEventField.FromNumber("reputationDelta", DiversionAcceptanceReputationDelta),
+        });
+
+        return new DiversionDecisionResult(true, null, assignedSlot.Value);
+    }
+
+    public DiversionDecisionResult RejectDiversion(string requestId)
+    {
+        _replayCommandSink?.Record(new ReplayCommand(_clock.CurrentTime, ReplayCommandType.RejectDiversion, requestId: requestId));
+
+        var state = FindDiversionState(requestId);
+        if (!CanApplyDiversionDecision(state, out var rejectionReason))
+        {
+            EmitDiversionDecisionRejected(state, "Reject", rejectionReason);
+            return new DiversionDecisionResult(false, rejectionReason);
+        }
+
+        state.Status = DiversionRequestStatus.Rejected;
+        EmitDiversionRejected(state, "PlayerRejected", "DiversionRejected");
+        return new DiversionDecisionResult(true, null);
+    }
 
     public void AdvanceBy(TimeSpan delta)
     {
@@ -641,6 +723,11 @@ public sealed class M0Simulation
             throw new InvalidOperationException(rejectionReason);
         }
 
+        EmitSlotAssigned(flightNumber, slotTime, operationType);
+    }
+
+    private void EmitSlotAssigned(string flightNumber, TimeSpan slotTime, RunwayOperationType operationType)
+    {
         EmitEvent("SlotAssigned", new[]
         {
             SimEventField.FromString("flight", flightNumber),
@@ -654,6 +741,7 @@ public sealed class M0Simulation
     {
         ProcessBusTrips();
         ProcessRunwayDisruptions();
+        ProcessDiversionRequests();
         foreach (var state in _rotationStates)
         {
             ProcessRotation(state);
@@ -661,6 +749,139 @@ public sealed class M0Simulation
 
         DispatchQueuedBusTrips();
         EmitStandOverlapForecasts();
+    }
+
+    private void ProcessDiversionRequests()
+    {
+        foreach (var state in _diversionStates)
+        {
+            if (!state.RequestEmitted && _clock.CurrentTime >= state.Definition.RequestTime)
+            {
+                state.RequestEmitted = true;
+                EmitEvent("DiversionRequested", new[]
+                {
+                    SimEventField.FromString("requestId", state.Definition.RequestId),
+                    SimEventField.FromString("origin", state.Definition.Origin),
+                    SimEventField.FromString("aircraftType", state.Definition.AircraftTypeId),
+                    SimEventField.FromString("flight", state.Definition.ArrivalFlightNumber),
+                    SimEventField.FromNumber("passengers", state.Definition.PassengerCount),
+                    SimEventField.FromString("fuelDeadline", state.Definition.FuelDeadline.ToString(@"hh\:mm")),
+                });
+            }
+
+            if (state.RequestEmitted &&
+                state.Status == DiversionRequestStatus.Pending &&
+                _clock.CurrentTime >= state.Definition.FuelDeadline)
+            {
+                state.Status = DiversionRequestStatus.TimedOut;
+                EmitDiversionRejected(state, "FuelDeadlineExpired", "DiversionAutoRejected");
+            }
+        }
+    }
+
+    private DiversionRequestState FindDiversionState(string requestId)
+    {
+        if (string.IsNullOrWhiteSpace(requestId))
+        {
+            throw new ArgumentException("다이버전 requestId 는 비어 있을 수 없습니다.", nameof(requestId));
+        }
+
+        var state = _diversionStates.SingleOrDefault(item =>
+            string.Equals(item.Definition.RequestId, requestId, StringComparison.OrdinalIgnoreCase));
+        if (state is null)
+        {
+            throw new InvalidOperationException($"알 수 없는 다이버전 요청입니다: {requestId}");
+        }
+
+        return state;
+    }
+
+    private bool CanApplyDiversionDecision(DiversionRequestState state, out string rejectionReason)
+    {
+        if (!state.RequestEmitted || _clock.CurrentTime < state.Definition.RequestTime)
+        {
+            rejectionReason = "RequestNotOpened";
+            return false;
+        }
+
+        if (state.Status != DiversionRequestStatus.Pending)
+        {
+            rejectionReason = $"Already{state.Status}";
+            return false;
+        }
+
+        if (_clock.CurrentTime >= state.Definition.FuelDeadline)
+        {
+            state.Status = DiversionRequestStatus.TimedOut;
+            EmitDiversionRejected(state, "FuelDeadlineExpired", "DiversionAutoRejected");
+            rejectionReason = "FuelDeadlineExpired";
+            return false;
+        }
+
+        rejectionReason = string.Empty;
+        return true;
+    }
+
+    private TimeSpan? FindNextDiversionArrivalSlot(TimeSpan earliestTime, TimeSpan fuelDeadline)
+    {
+        var occupiedSlots = _slotTable.GetAllAssignments()
+            .Select(assignment => assignment.SlotTime)
+            .ToHashSet();
+
+        for (var slot = RoundUpToSlot(earliestTime); slot < fuelDeadline; slot += TimeSpan.FromMinutes(5))
+        {
+            if (!occupiedSlots.Contains(slot) && !IsRunwayClosedAt(slot))
+            {
+                return slot;
+            }
+        }
+
+        return null;
+    }
+
+    private FlightRotationState CreateAcceptedDiversionRotation(DiversionRequestState state, TimeSpan assignedSlot)
+    {
+        var definition = state.Definition;
+        var plan = new FlightRotationPlan(
+            "DIV-" + definition.RequestId,
+            definition.AircraftId,
+            definition.ArrivalFlightNumber,
+            definition.ArrivalFlightNumber + "D",
+            assignedSlot,
+            null,
+            ResolveDiversionTurnaroundMinutes(definition),
+            aircraftTypeId: definition.AircraftTypeId);
+        return new FlightRotationState(plan, 0, definition.PassengerCount);
+    }
+
+    private int ResolveDiversionTurnaroundMinutes(DiversionRequestDefinition definition)
+    {
+        return _aircraftTypesById.TryGetValue(definition.AircraftTypeId, out var aircraftType)
+            ? aircraftType.BaseTurnaroundMinutes
+            : 35;
+    }
+
+    private void EmitDiversionRejected(DiversionRequestState state, string reason, string eventType)
+    {
+        EmitEvent(eventType, new[]
+        {
+            SimEventField.FromString("requestId", state.Definition.RequestId),
+            SimEventField.FromString("flight", state.Definition.ArrivalFlightNumber),
+            SimEventField.FromString("origin", state.Definition.Origin),
+            SimEventField.FromString("reason", reason),
+            SimEventField.FromNumber("reputationDelta", DiversionRejectionReputationDelta),
+        });
+    }
+
+    private void EmitDiversionDecisionRejected(DiversionRequestState state, string decision, string reason)
+    {
+        EmitEvent("DiversionDecisionRejected", new[]
+        {
+            SimEventField.FromString("level", "WARN"),
+            SimEventField.FromString("requestId", state.Definition.RequestId),
+            SimEventField.FromString("decision", decision),
+            SimEventField.FromString("reason", reason),
+        });
     }
 
     private void ProcessRotation(FlightRotationState state)

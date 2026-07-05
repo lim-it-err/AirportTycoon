@@ -1,0 +1,50 @@
+{
+  "scenarioId": "tkt-025-diversion",
+  "runwayId": "RWY14R",
+  "startTime": "06:00",
+  "endTime": "08:00",
+  "rotations": [
+    {
+      "rotationId": "ROT-2501",
+      "aircraftId": "HL2501",
+      "aircraftType": "B738",
+      "arrivalFlightNumber": "AT2501",
+      "departureFlightNumber": "AT2502",
+      "arrivalSlotTime": "06:00",
+      "departureSlotTime": "06:40",
+      "minimumTurnaroundMinutes": 35
+    },
+    {
+      "rotationId": "ROT-2502",
+      "aircraftId": "HL2502",
+      "aircraftType": "A321",
+      "arrivalFlightNumber": "AT2511",
+      "departureFlightNumber": "AT2512",
+      "arrivalSlotTime": "06:10",
+      "departureSlotTime": "06:50",
+      "minimumTurnaroundMinutes": 35
+    }
+  ],
+  "diversionRequests": [
+    {
+      "requestId": "DIV-001",
+      "requestTime": "06:05",
+      "origin": "PUS",
+      "aircraftType": "B738",
+      "passengerCount": 174,
+      "fuelDeadline": "06:25",
+      "arrivalFlightNumber": "DV2501",
+      "aircraftId": "HLDV01"
+    },
+    {
+      "requestId": "DIV-002",
+      "requestTime": "06:15",
+      "origin": "TAE",
+      "aircraftType": "A321",
+      "passengerCount": 190,
+      "fuelDeadline": "06:35",
+      "arrivalFlightNumber": "DV2503",
+      "aircraftId": "HLDV02"
+    }
+  ]
+}

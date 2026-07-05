@@ -13,7 +13,8 @@ public sealed class AirportScenario
         BusFleetDefinition? busFleet = null,
         IEnumerable<RunwayCapacityProfile>? runwayCapacityProfiles = null,
         IEnumerable<RunwayClosureWindow>? runwayClosures = null,
-        IEnumerable<GroundStopWindow>? groundStops = null)
+        IEnumerable<GroundStopWindow>? groundStops = null,
+        IEnumerable<DiversionRequestDefinition>? diversionRequests = null)
     {
         if (string.IsNullOrWhiteSpace(scenarioId))
         {
@@ -41,6 +42,7 @@ public sealed class AirportScenario
         RunwayCapacityProfiles = (runwayCapacityProfiles ?? Array.Empty<RunwayCapacityProfile>()).ToArray();
         RunwayClosures = (runwayClosures ?? Array.Empty<RunwayClosureWindow>()).ToArray();
         GroundStops = (groundStops ?? Array.Empty<GroundStopWindow>()).ToArray();
+        DiversionRequests = (diversionRequests ?? Array.Empty<DiversionRequestDefinition>()).ToArray();
     }
 
     public string ScenarioId { get; }
@@ -64,4 +66,6 @@ public sealed class AirportScenario
     public IReadOnlyList<RunwayClosureWindow> RunwayClosures { get; }
 
     public IReadOnlyList<GroundStopWindow> GroundStops { get; }
+
+    public IReadOnlyList<DiversionRequestDefinition> DiversionRequests { get; }
 }

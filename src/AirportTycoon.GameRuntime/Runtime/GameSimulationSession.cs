@@ -84,7 +84,10 @@ public sealed class GameSimulationSession : IDisposable
                 flight.Phase != FlightPhase.Departed &&
                 flight.Phase != FlightPhase.Diverted &&
                 flight.SlotTime <= horizonEnd &&
-                (flight.SlotTime <= snapshot.CurrentTime || flight.DelayMinutes > 0 || !string.IsNullOrWhiteSpace(flight.WaitingReason)))
+                (flight.Phase == FlightPhase.ReadyForDeparture ||
+                    flight.SlotTime <= snapshot.CurrentTime ||
+                    flight.DelayMinutes > 0 ||
+                    !string.IsNullOrWhiteSpace(flight.WaitingReason)))
             .Select(flight => new RecoveryQueueItem(
                 flight.FlightNumber,
                 flight.RotationId,
@@ -116,6 +119,21 @@ public sealed class GameSimulationSession : IDisposable
         }
 
         return result;
+    }
+
+    public IReadOnlyList<DiversionRequestSnapshot> GetDiversionRequests()
+    {
+        return _simulation.GetDiversionRequests();
+    }
+
+    public DiversionDecisionResult AcceptDiversion(string requestId)
+    {
+        return _simulation.AcceptDiversion(requestId);
+    }
+
+    public DiversionDecisionResult RejectDiversion(string requestId)
+    {
+        return _simulation.RejectDiversion(requestId);
     }
 
     public DaySummary BuildDaySummary()

@@ -57,7 +57,16 @@ public static class ReplayScenarioLoader
                 ParseTime(stop.EndTime),
                 stop.Origin,
                 stop.DelayMinutes,
-                stop.Reason)));
+                stop.Reason)),
+            dto.DiversionRequests.Select(request => new DiversionRequestDefinition(
+                request.RequestId,
+                ParseTime(request.RequestTime),
+                request.Origin,
+                request.AircraftType,
+                request.PassengerCount,
+                ParseTime(request.FuelDeadline),
+                request.ArrivalFlightNumber,
+                request.AircraftId)));
     }
 
     private static void ValidateDto(ScenarioDto dto, string scenarioPath, IReadOnlyDictionary<string, AircraftTypeDefinition> aircraftTypes)
@@ -188,11 +197,42 @@ public static class ReplayScenarioLoader
         {
             _ = new GroundStopWindow(ParseTime(stop.StartTime), ParseTime(stop.EndTime), stop.Origin, stop.DelayMinutes, stop.Reason);
         }
+
+        var seenDiversionRequestIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var request in dto.DiversionRequests)
+        {
+            if (!seenDiversionRequestIds.Add(request.RequestId))
+            {
+                throw new InvalidOperationException($"시나리오 검증 실패({scenarioPath}): 중복 diversion requestId 입니다: {request.RequestId}");
+            }
+
+            if (!aircraftTypes.ContainsKey(request.AircraftType))
+            {
+                throw new InvalidOperationException($"시나리오 검증 실패({scenarioPath}): 존재하지 않는 diversion aircraftType 참조입니다: {request.AircraftType}");
+            }
+
+            if (!seenFlightNumbers.Add(request.ArrivalFlightNumber))
+            {
+                throw new InvalidOperationException($"시나리오 검증 실패({scenarioPath}): 중복 다이버전 편명입니다: {request.ArrivalFlightNumber}");
+            }
+
+            _ = new DiversionRequestDefinition(
+                request.RequestId,
+                ParseTime(request.RequestTime),
+                request.Origin,
+                request.AircraftType,
+                request.PassengerCount,
+                ParseTime(request.FuelDeadline),
+                request.ArrivalFlightNumber,
+                request.AircraftId);
+        }
     }
 
     private static Dictionary<string, AircraftTypeDefinition> LoadAircraftTypes(string scenarioPath, ScenarioDto dto)
     {
-        if (dto.Stands.Count == 0 && dto.Rotations.All(rotation => string.IsNullOrWhiteSpace(rotation.AircraftType)))
+        if (dto.Stands.Count == 0 &&
+            dto.Rotations.All(rotation => string.IsNullOrWhiteSpace(rotation.AircraftType)) &&
+            dto.DiversionRequests.Count == 0)
         {
             return new Dictionary<string, AircraftTypeDefinition>(StringComparer.OrdinalIgnoreCase);
         }
@@ -327,6 +367,8 @@ public static class ReplayScenarioLoader
         public List<RunwayClosureDto> RunwayClosures { get; set; } = new();
 
         public List<GroundStopDto> GroundStops { get; set; } = new();
+
+        public List<DiversionRequestDto> DiversionRequests { get; set; } = new();
     }
 
     private sealed class StandDto
@@ -411,6 +453,25 @@ public static class ReplayScenarioLoader
         public int DelayMinutes { get; set; }
 
         public string Reason { get; set; } = "CapacityExceeded";
+    }
+
+    private sealed class DiversionRequestDto
+    {
+        public string RequestId { get; set; } = string.Empty;
+
+        public string RequestTime { get; set; } = string.Empty;
+
+        public string Origin { get; set; } = string.Empty;
+
+        public string AircraftType { get; set; } = string.Empty;
+
+        public int PassengerCount { get; set; }
+
+        public string FuelDeadline { get; set; } = string.Empty;
+
+        public string ArrivalFlightNumber { get; set; } = string.Empty;
+
+        public string AircraftId { get; set; } = string.Empty;
     }
 
     private sealed class AircraftTypesDto

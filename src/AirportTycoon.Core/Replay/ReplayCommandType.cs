@@ -8,4 +8,6 @@ public enum ReplayCommandType
     SetSpeed,
     ConfirmRecoveryQueue,
     PriorityDeparture,
+    AcceptDiversion,
+    RejectDiversion,
 }

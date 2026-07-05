@@ -1,0 +1,21 @@
+{
+  "scenarioId": "tkt-023-recovery-queue",
+  "runwayId": "RWY14R",
+  "startTime": "05:30",
+  "endTime": "07:30",
+  "runwayClosures": [
+    { "startTime": "06:00", "endTime": "06:35", "reason": "Drone", "diversionAfterMinutes": 45 }
+  ],
+  "rotations": [
+    { "rotationId": "ROT-Q-2300", "aircraftId": "HLQ2300", "arrivalFlightNumber": "QF2301", "departureFlightNumber": "QF2302", "arrivalSlotTime": "05:30", "departureSlotTime": "06:00", "minimumTurnaroundMinutes": 5 },
+    { "rotationId": "ROT-Q-2310", "aircraftId": "HLQ2310", "arrivalFlightNumber": "QF2311", "departureFlightNumber": "QF2312", "arrivalSlotTime": "05:35", "departureSlotTime": "06:05", "minimumTurnaroundMinutes": 5 },
+    { "rotationId": "ROT-Q-2320", "aircraftId": "HLQ2320", "arrivalFlightNumber": "QF2321", "departureFlightNumber": "QF2322", "arrivalSlotTime": "05:40", "departureSlotTime": "06:10", "minimumTurnaroundMinutes": 5 },
+    { "rotationId": "ROT-Q-2330", "aircraftId": "HLQ2330", "arrivalFlightNumber": "QF2331", "departureFlightNumber": "QF2332", "arrivalSlotTime": "05:45", "departureSlotTime": "06:15", "minimumTurnaroundMinutes": 5 },
+    { "rotationId": "ROT-Q-2340", "aircraftId": "HLQ2340", "arrivalFlightNumber": "QF2341", "departureFlightNumber": "QF2342", "arrivalSlotTime": "05:50", "departureSlotTime": "06:20", "minimumTurnaroundMinutes": 5 },
+    { "rotationId": "ROT-F-2350", "aircraftId": "HLF2350", "arrivalFlightNumber": "KE2351", "departureFlightNumber": "KE2352", "arrivalSlotTime": "06:40", "departureSlotTime": "07:05", "minimumTurnaroundMinutes": 30 },
+    { "rotationId": "ROT-F-2360", "aircraftId": "HLF2360", "arrivalFlightNumber": "KE2361", "departureFlightNumber": "KE2362", "arrivalSlotTime": "06:45", "departureSlotTime": "07:10", "minimumTurnaroundMinutes": 30 },
+    { "rotationId": "ROT-F-2370", "aircraftId": "HLF2370", "arrivalFlightNumber": "KE2371", "departureFlightNumber": "KE2372", "arrivalSlotTime": "06:50", "departureSlotTime": "07:15", "minimumTurnaroundMinutes": 30 },
+    { "rotationId": "ROT-F-2380", "aircraftId": "HLF2380", "arrivalFlightNumber": "KE2381", "departureFlightNumber": "KE2382", "arrivalSlotTime": "06:55", "departureSlotTime": "07:20", "minimumTurnaroundMinutes": 30 },
+    { "rotationId": "ROT-F-2390", "aircraftId": "HLF2390", "arrivalFlightNumber": "KE2391", "departureFlightNumber": "KE2392", "arrivalSlotTime": "07:00", "departureSlotTime": "07:30", "minimumTurnaroundMinutes": 30 }
+  ]
+}

@@ -57,7 +57,8 @@ public sealed class ReplayJsonStore : IReplayCommandSink
                 command.RotationId,
                 command.DeltaMinutes,
                 command.UseDeepCascade,
-                command.FlightNumbers)),
+                command.FlightNumbers,
+                command.RequestId)),
             dto.Metadata is null
                 ? null
                 : new ReplaySessionMetadata(
@@ -91,6 +92,7 @@ public sealed class ReplayJsonStore : IReplayCommandSink
                 DeltaMinutes = command.DeltaMinutes,
                 UseDeepCascade = command.UseDeepCascade,
                 FlightNumbers = command.FlightNumbers.ToList(),
+                RequestId = command.RequestId,
             }).ToList(),
         };
 
@@ -151,5 +153,7 @@ public sealed class ReplayJsonStore : IReplayCommandSink
         public bool UseDeepCascade { get; set; }
 
         public List<string> FlightNumbers { get; set; } = new();
+
+        public string? RequestId { get; set; }
     }
 }

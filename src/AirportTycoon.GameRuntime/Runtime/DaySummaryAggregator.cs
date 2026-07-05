@@ -38,6 +38,8 @@ public sealed class DaySummaryAggregator
         var incidents = new List<DaySummaryIncident>();
         var reassignmentCount = 0;
         var savedDelayMinutes = 0;
+        var diversionRevenueBonus = 0;
+        var reputationAdjustment = 0;
 
         foreach (var line in lines.Where(line => !string.IsNullOrWhiteSpace(line)))
         {
@@ -89,6 +91,16 @@ public sealed class DaySummaryAggregator
                     savedDelayMinutes += Math.Max(0, ReadInt(root, "savedDelayMin"));
                 }
             }
+            else if (string.Equals(type, "DiversionAccepted", StringComparison.OrdinalIgnoreCase))
+            {
+                diversionRevenueBonus += Math.Max(0, ReadInt(root, "revenueBonus"));
+                reputationAdjustment += ReadInt(root, "reputationDelta");
+            }
+            else if (string.Equals(type, "DiversionRejected", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(type, "DiversionAutoRejected", StringComparison.OrdinalIgnoreCase))
+            {
+                reputationAdjustment += ReadInt(root, "reputationDelta");
+            }
 
             var level = ReadString(root, "level");
             if (string.Equals(level, "WARN", StringComparison.OrdinalIgnoreCase) ||
@@ -113,8 +125,9 @@ public sealed class DaySummaryAggregator
         var revenue = landingFees
             + onTimeCount * OnTimeBonus
             - departureDelays.Sum(delay => delay * DelayCompensationPerMinute)
-            - curfewViolations * CurfewPenalty;
-        var reputationScore = Math.Clamp(averageSatisfaction + ((otpPercent - 80) / 4) - (curfewViolations * 5), 0, 100);
+            - curfewViolations * CurfewPenalty
+            + diversionRevenueBonus;
+        var reputationScore = Math.Clamp(averageSatisfaction + ((otpPercent - 80) / 4) - (curfewViolations * 5) + reputationAdjustment, 0, 100);
 
         var airlines = satisfactionByFlight
             .GroupBy(item => ExtractAirlineCode(item.Key), StringComparer.OrdinalIgnoreCase)

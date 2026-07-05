@@ -48,6 +48,8 @@ public partial class SlotBoardControl : Control
     public event Action<TimeSpan?, Vector2>? RotationShiftDragMoved;
     public event Action<TimeSpan?>? RotationShiftDragReleased;
 
+    public double LastDrawDurationMilliseconds { get; private set; }
+
     public int GetRecommendedScrollX(TimeSpan time, float viewportWidth)
     {
         if (_snapshot is null)
@@ -161,28 +163,36 @@ public partial class SlotBoardControl : Control
 
     public override void _Draw()
     {
-        DrawPanel();
-
-        if (_snapshot is null)
+        var startedAt = Time.GetTicksUsec();
+        try
         {
-            DrawCenteredText(new Rect2(Vector2.Zero, Size), "보드 로딩 중...");
-            return;
-        }
+            DrawPanel();
 
-        _blockHits.Clear();
-        DrawTimeAxis();
-        DrawRunwayRow();
-        DrawWaitingTray();
-        DrawStandRows();
-        DrawSlotPreviewSlots();
-        DrawStandPreviewRows();
-        DrawPastDim();
-        DrawCurrentTimeLine();
-        DrawConnectors();
-        DrawRunwayBlocks();
-        DrawStandBlocks();
-        DrawPreviewDeltas();
-        DrawStickyLabelsOverlay();
+            if (_snapshot is null)
+            {
+                DrawCenteredText(new Rect2(Vector2.Zero, Size), "보드 로딩 중...");
+                return;
+            }
+
+            _blockHits.Clear();
+            DrawTimeAxis();
+            DrawRunwayRow();
+            DrawWaitingTray();
+            DrawStandRows();
+            DrawSlotPreviewSlots();
+            DrawStandPreviewRows();
+            DrawPastDim();
+            DrawCurrentTimeLine();
+            DrawConnectors();
+            DrawRunwayBlocks();
+            DrawStandBlocks();
+            DrawPreviewDeltas();
+            DrawStickyLabelsOverlay();
+        }
+        finally
+        {
+            LastDrawDurationMilliseconds = (Time.GetTicksUsec() - startedAt) / 1000.0;
+        }
     }
 
     private void HandleMousePressed(Vector2 position)

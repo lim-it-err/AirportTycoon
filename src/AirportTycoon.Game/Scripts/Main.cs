@@ -23,6 +23,7 @@ public partial class Main : Control
     private Button _sixteenXButton = null!;
     private Button _towerViewButton = null!;
     private Button _boardViewButton = null!;
+    private OptionButton _scenarioSelect = null!;
     private HBoxContainer _boardZoomButtons = null!;
     private Button _zoom15Button = null!;
     private Button _zoom30Button = null!;
@@ -53,8 +54,15 @@ public partial class Main : Control
     private Button _daySummaryNextDayButton = null!;
     private PanelContainer? _statusBadgePanel;
     private PanelContainer? _waitingWarnPanel;
+    private RecoveryQueuePanelControl _recoveryQueuePanel = null!;
+    private PanelContainer _diversionPanel = null!;
+    private Label _diversionTitleLabel = null!;
+    private Label _diversionBodyLabel = null!;
+    private Button _diversionAcceptButton = null!;
+    private Button _diversionRejectButton = null!;
 
     private GameSimulationSession? _session;
+    private readonly Dictionary<int, string> _scenarioPathsByItem = new();
     private AirportLayout? _towerLayout;
     private TowerTrafficTracker? _towerTracker;
     private BoardSnapshot? _boardSnapshot;
@@ -73,6 +81,8 @@ public partial class Main : Control
     private bool _suppressToasts;
     private bool _daySummaryShown;
     private ActiveView _activeView = ActiveView.Board;
+    private string _runtimeVersion = string.Empty;
+    private string? _activeDiversionRequestId;
     private bool _crashHandlersRegistered;
     private int _fatalExceptionHandled;
 
@@ -121,16 +131,17 @@ public partial class Main : Control
         RebuildDetailPanelLayout();
         CreateDaySummaryOverlay();
 
-        var version = VersionFileReader.ReadVersion(_projectRoot);
-        _versionLabel.Text = $"v{version}";
+        _runtimeVersion = VersionFileReader.ReadVersion(_projectRoot);
+        _versionLabel.Text = $"v{_runtimeVersion}";
         var window = GetWindow();
-        window.Title = $"Airport Tycoon v{version}";
+        window.Title = $"Airport Tycoon v{_runtimeVersion}";
         GD.Print(window.Title);
 
-        var options = GameSimulationSession.CreateDefaultOptions(_projectRoot, _logsRoot, SceneFilePath, version);
+        var options = GameSimulationSession.CreateDefaultOptions(_projectRoot, _logsRoot, SceneFilePath, _runtimeVersion);
         _session = new GameSimulationSession(options);
         RegisterCrashHandlers();
         TryInitializeTowerRuntime(_projectRoot, _session);
+        CreateScenarioSelector(options.ScenarioPath);
 
         _pauseButton.Pressed += TogglePause;
         _oneXButton.Pressed += () => SetSpeed(SimulationSpeed.OneX);
@@ -153,6 +164,10 @@ public partial class Main : Control
         _slotBoard.RotationShiftDragMoved += UpdateDragPreview;
         _slotBoard.RotationShiftDragReleased += CommitRotationShiftIfPossible;
         _towerView.FlightSelected += SelectFlight;
+        _recoveryQueuePanel.ConfirmRequested += ConfirmRecoveryQueue;
+        _recoveryQueuePanel.PriorityRequested += GrantPriorityDeparture;
+        _recoveryQueuePanel.FlightSelected += SelectFlight;
+        _scenarioSelect.ItemSelected += OnScenarioSelected;
 
         _metricsLabel.Text = "OTP --   만족 --   평판 대기";
         _fleetStatusLabel.Text = "🚌 함대 없음";
@@ -394,6 +409,71 @@ public partial class Main : Control
         {
             CreateDetailRow(previewLabel, _previewValueLabel),
         });
+
+        _recoveryQueuePanel = new RecoveryQueuePanelControl();
+        detailVBox.AddChild(_recoveryQueuePanel);
+        BuildDiversionPanel(detailVBox);
+    }
+
+    private void BuildDiversionPanel(VBoxContainer parent)
+    {
+        _diversionPanel = new PanelContainer
+        {
+            Visible = false,
+            CustomMinimumSize = new Vector2(0, 136),
+        };
+        _diversionPanel.AddThemeStyleboxOverride("panel", CreateFlatPanel(new Color("#121D28"), new Color("#E5A93D")));
+
+        var margin = new MarginContainer();
+        margin.AddThemeConstantOverride("margin_left", 10);
+        margin.AddThemeConstantOverride("margin_top", 9);
+        margin.AddThemeConstantOverride("margin_right", 10);
+        margin.AddThemeConstantOverride("margin_bottom", 9);
+        _diversionPanel.AddChild(margin);
+
+        var root = new VBoxContainer();
+        root.AddThemeConstantOverride("separation", 8);
+        margin.AddChild(root);
+
+        _diversionTitleLabel = new Label
+        {
+            Text = "다이버전 요청",
+            ThemeTypeVariation = "HeaderSmall",
+        };
+        _diversionTitleLabel.AddThemeColorOverride("font_color", new Color("#FFD166"));
+        root.AddChild(_diversionTitleLabel);
+
+        _diversionBodyLabel = new Label
+        {
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            Text = string.Empty,
+        };
+        _diversionBodyLabel.AddThemeFontSizeOverride("font_size", 13);
+        _diversionBodyLabel.AddThemeColorOverride("font_color", new Color("#D9E4F2"));
+        root.AddChild(_diversionBodyLabel);
+
+        var actions = new HBoxContainer();
+        actions.AddThemeConstantOverride("separation", 8);
+        root.AddChild(actions);
+
+        _diversionAcceptButton = new Button
+        {
+            Text = "수락",
+            FocusMode = FocusModeEnum.None,
+            CustomMinimumSize = new Vector2(72, 30),
+        };
+        _diversionRejectButton = new Button
+        {
+            Text = "거절",
+            FocusMode = FocusModeEnum.None,
+            CustomMinimumSize = new Vector2(72, 30),
+        };
+        _diversionAcceptButton.Pressed += AcceptActiveDiversion;
+        _diversionRejectButton.Pressed += RejectActiveDiversion;
+        actions.AddChild(_diversionAcceptButton);
+        actions.AddChild(_diversionRejectButton);
+
+        parent.AddChild(_diversionPanel);
     }
 
     private void CreateDaySummaryOverlay()
@@ -449,6 +529,117 @@ public partial class Main : Control
         buttons.AddChild(_daySummaryReplayButton);
         buttons.AddChild(_daySummaryNextDayButton);
         AddChild(_daySummaryPanel);
+    }
+
+    private void CreateScenarioSelector(string selectedScenarioPath)
+    {
+        var topBar = GetNode<HBoxContainer>("HudMargin/HudVBox/TopBar");
+        _scenarioSelect = new OptionButton
+        {
+            CustomMinimumSize = new Vector2(160, 34),
+            FocusMode = FocusModeEnum.None,
+            TooltipText = "시나리오 선택",
+        };
+
+        _scenarioPathsByItem.Clear();
+        var scenariosDirectory = Path.Combine(_projectRoot, "data", "scenarios");
+        var scenarioPaths = Directory.Exists(scenariosDirectory)
+            ? Directory.GetFiles(scenariosDirectory, "*.json").OrderBy(path => path, StringComparer.OrdinalIgnoreCase).ToArray()
+            : Array.Empty<string>();
+
+        var selectedIndex = 0;
+        foreach (var scenarioPath in scenarioPaths)
+        {
+            var index = _scenarioSelect.ItemCount;
+            var label = Path.GetFileNameWithoutExtension(scenarioPath);
+            _scenarioSelect.AddItem(label, index);
+            _scenarioPathsByItem[index] = scenarioPath;
+            if (string.Equals(Path.GetFullPath(scenarioPath), Path.GetFullPath(selectedScenarioPath), StringComparison.OrdinalIgnoreCase))
+            {
+                selectedIndex = index;
+            }
+        }
+
+        if (_scenarioSelect.ItemCount == 0)
+        {
+            _scenarioSelect.AddItem("scenario 없음");
+            _scenarioSelect.Disabled = true;
+        }
+        else
+        {
+            _scenarioSelect.Select(selectedIndex);
+        }
+
+        var viewButtonsIndex = topBar.GetChildren().Cast<Node>().ToList().FindIndex(node => node.Name == "ViewButtons");
+        if (viewButtonsIndex >= 0)
+        {
+            topBar.AddChild(_scenarioSelect);
+            topBar.MoveChild(_scenarioSelect, viewButtonsIndex);
+        }
+        else
+        {
+            topBar.AddChild(_scenarioSelect);
+        }
+    }
+
+    private void OnScenarioSelected(long selectedIndex)
+    {
+        if (!_scenarioPathsByItem.TryGetValue((int)selectedIndex, out var scenarioPath))
+        {
+            return;
+        }
+
+        RestartSessionWithScenario(scenarioPath);
+    }
+
+    private void RestartSessionWithScenario(string scenarioPath)
+    {
+        if (!File.Exists(scenarioPath))
+        {
+            PushUiToast($"시나리오 파일 없음: {Path.GetFileName(scenarioPath)}", isError: true);
+            return;
+        }
+
+        try
+        {
+            _session?.Dispose();
+            _towerLayout = null;
+            _towerTracker = null;
+            _towerViewButton.Disabled = false;
+            _selectedFlightNumber = null;
+            _daySummaryShown = false;
+            _daySummaryPanel.Visible = false;
+            ClearDragState();
+
+            var options = CreateOptionsForScenario(scenarioPath);
+            _session = new GameSimulationSession(options);
+            TryInitializeTowerRuntime(_projectRoot, _session);
+            ConsumeRecords(_session.DrainNewRecords());
+            OnBoardScrollChanged(_boardScroll.ScrollHorizontal);
+            RefreshViewsAndDetails();
+            RefreshHud();
+            SetView(_activeView);
+            PushUiToast($"시나리오 전환: {Path.GetFileNameWithoutExtension(scenarioPath)}", isError: false);
+        }
+        catch (Exception exception)
+        {
+            PushUiToast($"시나리오 전환 실패: {exception.Message}", isError: true);
+        }
+    }
+
+    private GameSimulationSessionOptions CreateOptionsForScenario(string scenarioPath)
+    {
+        var sessionId = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss");
+        var sessionDirectory = SessionLogPaths.CreateSessionDirectory(_logsRoot, sessionId);
+        return new GameSimulationSessionOptions(
+            scenarioPath,
+            Path.Combine(sessionDirectory, "sim.jsonl"),
+            Path.Combine(sessionDirectory, "replay.json"),
+            SceneFilePath,
+            _runtimeVersion,
+            seed: 20260705,
+            initialSpeed: SimulationSpeed.OneX,
+            allowLegacyPostOccupancyStandReassign: false);
     }
 
     private static Label CreateSummaryLabel(int fontSize, Color color)
@@ -616,6 +807,80 @@ public partial class Main : Control
     private void SelectFlight(string flightNumber)
     {
         _selectedFlightNumber = flightNumber;
+        RefreshViewsAndDetails();
+    }
+
+    private void ConfirmRecoveryQueue(IReadOnlyList<string> orderedFlights)
+    {
+        if (_session is null)
+        {
+            return;
+        }
+
+        var result = _session.ConfirmRecoveryQueue(orderedFlights);
+        if (!result.Applied)
+        {
+            PushUiToast($"복구 큐 확정 실패: {result.RejectionReason}", isError: true);
+            return;
+        }
+
+        PushUiToast($"복구 큐 확정: {result.Assignments.Count}편 자동 배정", isError: false);
+        ClearDragState();
+        RefreshViewsAndDetails();
+    }
+
+    private void GrantPriorityDeparture(string flightNumber)
+    {
+        if (_session is null)
+        {
+            return;
+        }
+
+        var result = _session.GrantPriorityDeparture(flightNumber);
+        if (!result.Applied)
+        {
+            PushUiToast($"우선 출발 실패: {result.RejectionReason}", isError: true);
+            return;
+        }
+
+        PushUiToast($"우선 출발 지정: {flightNumber} → {result.Assignments[0].AssignedSlot:hh\\:mm}", isError: false);
+        RefreshViewsAndDetails();
+    }
+
+    private void AcceptActiveDiversion()
+    {
+        if (_session is null || string.IsNullOrWhiteSpace(_activeDiversionRequestId))
+        {
+            return;
+        }
+
+        var result = _session.AcceptDiversion(_activeDiversionRequestId);
+        if (!result.Applied)
+        {
+            PushUiToast($"다이버전 수락 실패: {result.RejectionReason}", isError: true);
+            return;
+        }
+
+        var slotText = result.AssignedSlot.HasValue ? result.AssignedSlot.Value.ToString(@"hh\:mm") : "--:--";
+        PushUiToast($"다이버전 수락: {_activeDiversionRequestId} → {slotText}", isError: false);
+        RefreshViewsAndDetails();
+    }
+
+    private void RejectActiveDiversion()
+    {
+        if (_session is null || string.IsNullOrWhiteSpace(_activeDiversionRequestId))
+        {
+            return;
+        }
+
+        var result = _session.RejectDiversion(_activeDiversionRequestId);
+        if (!result.Applied)
+        {
+            PushUiToast($"다이버전 거절 실패: {result.RejectionReason}", isError: true);
+            return;
+        }
+
+        PushUiToast($"다이버전 거절: {_activeDiversionRequestId}", isError: false);
         RefreshViewsAndDetails();
     }
 
@@ -823,8 +1088,39 @@ public partial class Main : Control
 
         _slotBoard.SetBoardState(_boardSnapshot, _selectedFlightNumber, _dragFlightNumber, _dragSlotTime, _dragStandId, _dragRejectionReason, _slotPreviews, _standPreviews);
         _towerView.SetTowerState(_towerLayout, _towerTracker?.BuildViewState(), _boardSnapshot, _selectedFlightNumber);
+        _recoveryQueuePanel.SetQueue(_session.BuildRecoveryQueue());
+        RefreshDiversionPanel();
         RefreshBoardZoomButtons();
         RefreshDetailPanel();
+    }
+
+    private void RefreshDiversionPanel()
+    {
+        if (_session is null)
+        {
+            _activeDiversionRequestId = null;
+            _diversionPanel.Visible = false;
+            return;
+        }
+
+        var request = _session.GetDiversionRequests()
+            .Where(item => item.IsVisible && item.Status == DiversionRequestStatus.Pending)
+            .OrderBy(item => item.Definition.FuelDeadline)
+            .FirstOrDefault();
+        if (request is null)
+        {
+            _activeDiversionRequestId = null;
+            _diversionPanel.Visible = false;
+            return;
+        }
+
+        _activeDiversionRequestId = request.Definition.RequestId;
+        var remaining = request.Definition.FuelDeadline - _session.CurrentTime;
+        _diversionPanel.Visible = true;
+        _diversionTitleLabel.Text = $"다이버전 요청 · {request.Definition.RequestId}";
+        _diversionBodyLabel.Text =
+            $"{request.Definition.Origin} 출발 {request.Definition.ArrivalFlightNumber}\n" +
+            $"{request.Definition.AircraftTypeId} · {request.Definition.PassengerCount}명 · 연료 {FormatRemaining(remaining)}";
     }
 
     private void RefreshDetailPanel()
@@ -1013,6 +1309,12 @@ public partial class Main : Control
 
         foreach (var record in records)
         {
+            if (string.Equals(record.Type, "DiversionRequested", StringComparison.OrdinalIgnoreCase))
+            {
+                PushUiToast(BuildDiversionRequestToast(record), ToastSeverity.Warning);
+                continue;
+            }
+
             var level = GetField(record, "level");
             if (!string.Equals(level, "WARN", StringComparison.OrdinalIgnoreCase) &&
                 !string.Equals(level, "ERROR", StringComparison.OrdinalIgnoreCase))
@@ -1322,6 +1624,12 @@ public partial class Main : Control
 
             var image = GetViewport().GetTexture().GetImage();
             var saveError = image.SavePng(outputPath);
+            if (string.IsNullOrWhiteSpace(_captureTowerPath) && _boardSnapshot is not null)
+            {
+                GD.Print(
+                    $"Board render metrics: flights={_boardSnapshot.Flights.Count} zoom={_slotBoard.Zoom} drawMs={_slotBoard.LastDrawDurationMilliseconds:F3}");
+            }
+
             GD.Print($"View capture save result: {saveError} path={outputPath}");
 
             if (!string.Equals(System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_CAPTURE_EXIT"), "0", StringComparison.OrdinalIgnoreCase))
@@ -1407,7 +1715,13 @@ public partial class Main : Control
     {
         var scenarioStem = Path.GetFileNameWithoutExtension(scenarioPath);
         var airportId = scenarioStem.Split('-', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() ?? "gmp";
-        return Path.Combine(projectRoot, "data", "airports", $"{airportId.ToLowerInvariant()}-layout.json");
+        var inferredPath = Path.Combine(projectRoot, "data", "airports", $"{airportId.ToLowerInvariant()}-layout.json");
+        if (File.Exists(inferredPath))
+        {
+            return inferredPath;
+        }
+
+        return Path.Combine(projectRoot, "data", "airports", "gmp-layout.json");
     }
 
     private static int ParseCaptureMinutes(string? value)
@@ -1423,6 +1737,14 @@ public partial class Main : Control
         return reason is null
             ? $"{icon} {flight} · {record.Type}"
             : $"{icon} {flight} · {reason}";
+    }
+
+    private static string BuildDiversionRequestToast(SimEventRecord record)
+    {
+        var flight = GetField(record, "flight") ?? "미상";
+        var origin = GetField(record, "origin") ?? "--";
+        var fuelDeadline = GetField(record, "fuelDeadline") ?? "--:--";
+        return $"⚠ 다이버전 요청 {flight} · {origin} · 연료 {fuelDeadline}";
     }
 
     private static string? GetField(SimEventRecord record, string fieldName)

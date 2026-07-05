@@ -4,7 +4,7 @@ namespace AirportTycoon.Core.Replay;
 
 public sealed class ReplayCommand
 {
-    public ReplayCommand(TimeSpan time, ReplayCommandType commandType, string? flightNumber = null, TimeSpan? newSlotTime = null, SimulationSpeed? speed = null, string? standId = null, string? rotationId = null, int? deltaMinutes = null, bool useDeepCascade = false, IEnumerable<string>? flightNumbers = null)
+    public ReplayCommand(TimeSpan time, ReplayCommandType commandType, string? flightNumber = null, TimeSpan? newSlotTime = null, SimulationSpeed? speed = null, string? standId = null, string? rotationId = null, int? deltaMinutes = null, bool useDeepCascade = false, IEnumerable<string>? flightNumbers = null, string? requestId = null)
     {
         var flightNumberList = (flightNumbers ?? Array.Empty<string>())
             .Where(item => !string.IsNullOrWhiteSpace(item))
@@ -70,6 +70,14 @@ public sealed class ReplayCommand
                 }
 
                 break;
+            case ReplayCommandType.AcceptDiversion:
+            case ReplayCommandType.RejectDiversion:
+                if (string.IsNullOrWhiteSpace(requestId))
+                {
+                    throw new ArgumentException("다이버전 결정 명령에는 requestId 가 필요합니다.", nameof(requestId));
+                }
+
+                break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(commandType), commandType, "지원하지 않는 리플레이 명령입니다.");
         }
@@ -84,6 +92,7 @@ public sealed class ReplayCommand
         DeltaMinutes = deltaMinutes;
         UseDeepCascade = useDeepCascade;
         FlightNumbers = flightNumberList;
+        RequestId = requestId;
     }
 
     public TimeSpan Time { get; }
@@ -105,4 +114,6 @@ public sealed class ReplayCommand
     public bool UseDeepCascade { get; }
 
     public IReadOnlyList<string> FlightNumbers { get; }
+
+    public string? RequestId { get; }
 }

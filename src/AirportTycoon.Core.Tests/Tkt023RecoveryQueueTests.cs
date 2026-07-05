@@ -26,6 +26,21 @@ public sealed class Tkt023RecoveryQueueTests
     }
 
     [Fact]
+    public void CaptureScenarioShowsActiveRecoveryQueue()
+    {
+        using var temp = new TempWorkspace();
+        var scenarioPath = Path.Combine(FindRepositoryRoot(), "data", "scenarios", "tkt-023-recovery-queue.json");
+        using var session = CreateSession(temp, scenarioPath);
+
+        AdvanceMinutes(session, 54);
+
+        var queue = session.BuildRecoveryQueue();
+
+        Assert.True(queue.IsActive);
+        Assert.Equal(5, queue.Items.Count);
+    }
+
+    [Fact]
     public void ConfirmRecoveryQueueAssignsOrderedFlightsToNextOpenSlots()
     {
         var sink = new InMemorySimEventSink();
@@ -152,6 +167,22 @@ public sealed class Tkt023RecoveryQueueTests
     private static string? GetField(SimEventRecord record, string name)
     {
         return record.Fields.FirstOrDefault(field => string.Equals(field.Name, name, StringComparison.OrdinalIgnoreCase))?.ToDisplayString();
+    }
+
+    private static string FindRepositoryRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            if (File.Exists(Path.Combine(directory.FullName, "AirportTycoon.sln")))
+            {
+                return directory.FullName;
+            }
+
+            directory = directory.Parent;
+        }
+
+        throw new DirectoryNotFoundException("저장소 루트를 찾지 못했습니다.");
     }
 
     private sealed class TempWorkspace : IDisposable

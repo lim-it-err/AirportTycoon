@@ -148,6 +148,12 @@ public sealed class ReplayExecutionService
             case ReplayCommandType.PriorityDeparture:
                 simulation.GrantPriorityDeparture(command.FlightNumber!);
                 return currentSpeed;
+            case ReplayCommandType.AcceptDiversion:
+                simulation.AcceptDiversion(command.RequestId!);
+                return currentSpeed;
+            case ReplayCommandType.RejectDiversion:
+                simulation.RejectDiversion(command.RequestId!);
+                return currentSpeed;
             default:
                 throw new ArgumentOutOfRangeException(nameof(command), command.CommandType, "지원하지 않는 리플레이 명령입니다.");
         }
