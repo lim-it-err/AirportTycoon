@@ -26,6 +26,7 @@ public partial class RecoveryQueuePanelControl : Control
     {
         CustomMinimumSize = new Vector2(292.0f, 336.0f);
         MouseFilter = MouseFilterEnum.Stop;
+        Visible = false;
     }
 
     public void SetQueue(RecoveryQueueSnapshot? snapshot)
@@ -41,6 +42,7 @@ public partial class RecoveryQueuePanelControl : Control
             _order.AddRange(snapshot.Items.Select(item => item.FlightNumber));
         }
 
+        Visible = _isActive && _items.Count > 0;
         QueueRedraw();
     }
 

@@ -91,6 +91,7 @@ public partial class Main : Control
     private ActiveView _activeView = ActiveView.Board;
     private string _runtimeVersion = string.Empty;
     private string? _activeDiversionRequestId;
+    private string? _activeDiversionToastKey;
     private bool _crashHandlersRegistered;
     private int _fatalExceptionHandled;
 
