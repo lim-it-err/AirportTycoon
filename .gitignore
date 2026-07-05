@@ -4,6 +4,7 @@
 
 # 배포 산출물
 build/
+src/AirportTycoon.Game/build-export/
 
 # .NET
 bin/

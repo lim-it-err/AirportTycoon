@@ -857,6 +857,11 @@ public partial class Main : Control
     private static string? TryResolveRepositoryRootFromRes()
     {
         var resRoot = ProjectSettings.GlobalizePath("res://");
+        if (string.IsNullOrWhiteSpace(resRoot))
+        {
+            return null;
+        }
+
         foreach (var candidate in new[]
                  {
                      Path.GetFullPath(Path.Combine(resRoot, "..", "..")),

@@ -138,6 +138,7 @@ try {
 
     Write-Output "build output: $outputRoot"
     Write-Output "smoke log: $simLogPath"
+
 }
 finally {
     Remove-Item Env:AIRPORTTYCOON_CAPTURE_BOARD -ErrorAction SilentlyContinue
