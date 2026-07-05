@@ -101,7 +101,15 @@ public sealed class ReplayExecutionService
                     throw new InvalidOperationException("ReassignSlot 명령에는 newSlotTime 이 필요합니다.");
                 }
 
-                simulation.ReassignSlot(command.FlightNumber!, command.NewSlotTime.Value);
+                if (command.UseDeepCascade)
+                {
+                    simulation.ReassignSlotDeep(command.FlightNumber!, command.NewSlotTime.Value);
+                }
+                else
+                {
+                    simulation.ReassignSlot(command.FlightNumber!, command.NewSlotTime.Value);
+                }
+
                 return currentSpeed;
             case ReplayCommandType.ReassignStand:
                 if (string.IsNullOrWhiteSpace(command.StandId))
@@ -117,7 +125,15 @@ public sealed class ReplayExecutionService
                     throw new InvalidOperationException("ShiftRotation 명령에는 rotationId 와 deltaMinutes 가 필요합니다.");
                 }
 
-                simulation.ShiftRotation(command.RotationId, command.DeltaMinutes.Value);
+                if (command.UseDeepCascade)
+                {
+                    simulation.ShiftRotationDeep(command.RotationId, command.DeltaMinutes.Value);
+                }
+                else
+                {
+                    simulation.ShiftRotation(command.RotationId, command.DeltaMinutes.Value);
+                }
+
                 return currentSpeed;
             case ReplayCommandType.SetSpeed:
                 if (!command.Speed.HasValue)

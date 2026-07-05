@@ -4,7 +4,7 @@ namespace AirportTycoon.Core.Replay;
 
 public sealed class ReplayCommand
 {
-    public ReplayCommand(TimeSpan time, ReplayCommandType commandType, string? flightNumber = null, TimeSpan? newSlotTime = null, SimulationSpeed? speed = null, string? standId = null, string? rotationId = null, int? deltaMinutes = null)
+    public ReplayCommand(TimeSpan time, ReplayCommandType commandType, string? flightNumber = null, TimeSpan? newSlotTime = null, SimulationSpeed? speed = null, string? standId = null, string? rotationId = null, int? deltaMinutes = null, bool useDeepCascade = false)
     {
         switch (commandType)
         {
@@ -63,6 +63,7 @@ public sealed class ReplayCommand
         StandId = standId;
         RotationId = rotationId;
         DeltaMinutes = deltaMinutes;
+        UseDeepCascade = useDeepCascade;
     }
 
     public TimeSpan Time { get; }
@@ -80,4 +81,6 @@ public sealed class ReplayCommand
     public string? RotationId { get; }
 
     public int? DeltaMinutes { get; }
+
+    public bool UseDeepCascade { get; }
 }

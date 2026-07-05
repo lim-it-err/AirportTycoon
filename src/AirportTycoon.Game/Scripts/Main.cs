@@ -43,6 +43,14 @@ public partial class Main : Control
     private Label _fleetStatusLabel = null!;
     private PanelContainer _dragTooltipPanel = null!;
     private Label _dragTooltipLabel = null!;
+    private PanelContainer _daySummaryPanel = null!;
+    private Label _daySummaryTitleLabel = null!;
+    private Label _daySummaryMetricsLabel = null!;
+    private Label _daySummaryIncidentsLabel = null!;
+    private Label _daySummaryContributionLabel = null!;
+    private Label _daySummaryAirlinesLabel = null!;
+    private Button _daySummaryReplayButton = null!;
+    private Button _daySummaryNextDayButton = null!;
     private PanelContainer? _statusBadgePanel;
     private PanelContainer? _waitingWarnPanel;
 
@@ -63,6 +71,7 @@ public partial class Main : Control
     private string? _captureTowerPath;
     private int _captureAdvanceMinutes;
     private bool _suppressToasts;
+    private bool _daySummaryShown;
     private ActiveView _activeView = ActiveView.Board;
     private bool _crashHandlersRegistered;
     private int _fatalExceptionHandled;
@@ -110,6 +119,7 @@ public partial class Main : Control
         _dragTooltipLabel = GetNode<Label>("DragTooltipPanel/DragTooltipLabel");
         ConfigureHudButtonFocus();
         RebuildDetailPanelLayout();
+        CreateDaySummaryOverlay();
 
         var version = VersionFileReader.ReadVersion(_projectRoot);
         _versionLabel.Text = $"v{version}";
@@ -165,6 +175,9 @@ public partial class Main : Control
         RefreshViewsAndDetails();
         RefreshHud();
         SetView(!string.IsNullOrWhiteSpace(_captureTowerPath) && _towerLayout is not null ? ActiveView.Tower : ActiveView.Board);
+        ApplyCaptureBoardZoomIfRequested();
+        ApplyCaptureDragPreviewIfRequested();
+        TryShowDaySummary();
 
         if (!string.IsNullOrWhiteSpace(_captureBoardPath) || !string.IsNullOrWhiteSpace(_captureTowerPath))
         {
@@ -196,6 +209,7 @@ public partial class Main : Control
 
         RefreshViewsAndDetails();
         RefreshHud();
+        TryShowDaySummary();
         PruneExpiredToasts();
         }
         catch (Exception exception)
@@ -380,6 +394,130 @@ public partial class Main : Control
         {
             CreateDetailRow(previewLabel, _previewValueLabel),
         });
+    }
+
+    private void CreateDaySummaryOverlay()
+    {
+        _daySummaryPanel = new PanelContainer
+        {
+            Visible = false,
+            MouseFilter = MouseFilterEnum.Stop,
+        };
+        _daySummaryPanel.SetAnchorsPreset(LayoutPreset.Center);
+        _daySummaryPanel.CustomMinimumSize = new Vector2(760, 560);
+        _daySummaryPanel.OffsetLeft = -380;
+        _daySummaryPanel.OffsetTop = -280;
+        _daySummaryPanel.OffsetRight = 380;
+        _daySummaryPanel.OffsetBottom = 280;
+        _daySummaryPanel.AddThemeStyleboxOverride("panel", CreateFlatPanel(new Color(0.06f, 0.09f, 0.13f, 0.96f), new Color("#46688F")));
+
+        var margin = new MarginContainer();
+        margin.AddThemeConstantOverride("margin_left", 24);
+        margin.AddThemeConstantOverride("margin_top", 22);
+        margin.AddThemeConstantOverride("margin_right", 24);
+        margin.AddThemeConstantOverride("margin_bottom", 22);
+        _daySummaryPanel.AddChild(margin);
+
+        var root = new VBoxContainer();
+        root.AddThemeConstantOverride("separation", 14);
+        margin.AddChild(root);
+
+        _daySummaryTitleLabel = CreateSummaryLabel(28, new Color("#F4F7FB"));
+        root.AddChild(_daySummaryTitleLabel);
+
+        _daySummaryMetricsLabel = CreateSummaryLabel(16, new Color("#DCE6F5"));
+        root.AddChild(_daySummaryMetricsLabel);
+
+        _daySummaryIncidentsLabel = CreateSummaryLabel(14, new Color("#C9D4E5"));
+        root.AddChild(_daySummaryIncidentsLabel);
+
+        _daySummaryContributionLabel = CreateSummaryLabel(15, new Color("#F7D693"));
+        root.AddChild(_daySummaryContributionLabel);
+
+        _daySummaryAirlinesLabel = CreateSummaryLabel(14, new Color("#C9D4E5"));
+        root.AddChild(_daySummaryAirlinesLabel);
+
+        var buttons = new HBoxContainer();
+        buttons.Alignment = BoxContainer.AlignmentMode.End;
+        buttons.AddThemeConstantOverride("separation", 10);
+        root.AddChild(buttons);
+
+        _daySummaryReplayButton = CreateSummaryButton("리플레이 저장");
+        _daySummaryNextDayButton = CreateSummaryButton("다음 날 ▶");
+        _daySummaryReplayButton.Pressed += SaveReplayCopy;
+        _daySummaryNextDayButton.Pressed += () => GetTree().ReloadCurrentScene();
+        buttons.AddChild(_daySummaryReplayButton);
+        buttons.AddChild(_daySummaryNextDayButton);
+        AddChild(_daySummaryPanel);
+    }
+
+    private static Label CreateSummaryLabel(int fontSize, Color color)
+    {
+        var label = new Label
+        {
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            Modulate = color,
+        };
+        label.AddThemeFontSizeOverride("font_size", fontSize);
+        return label;
+    }
+
+    private static Button CreateSummaryButton(string text)
+    {
+        return new Button
+        {
+            Text = text,
+            FocusMode = FocusModeEnum.None,
+            CustomMinimumSize = new Vector2(140, 36),
+        };
+    }
+
+    private void TryShowDaySummary()
+    {
+        if (_session is null || !_session.IsComplete || _daySummaryShown)
+        {
+            return;
+        }
+
+        _daySummaryShown = true;
+        var summary = _session.BuildDaySummary();
+        _daySummaryTitleLabel.Text = $"{summary.ScenarioId.ToUpperInvariant()} 운영 종료        등급 {summary.ReputationGrade}";
+        _daySummaryMetricsLabel.Text =
+            $"OTP {summary.OtpPercent}%  │ 평균 지연 {summary.AverageDelayMinutes:0.0}m  │ 최대 지연 {summary.MaximumDelayMinutes}m\n" +
+            $"커퓨 위반 {summary.CurfewViolationCount}  │ 만족도 {summary.AverageSatisfaction}  │ 수익 {FormatCurrency(summary.Revenue)}";
+        _daySummaryIncidentsLabel.Text = summary.Incidents.Count == 0
+            ? "오늘의 사건\n- WARN/ERROR 이벤트 없음"
+            : $"오늘의 사건\n{string.Join("\n", summary.Incidents.Select(incident => $"- {incident.Time:hh\\:mm} {incident.Title}"))}";
+        _daySummaryContributionLabel.Text = $"당신의 기여\n재배정 {summary.ReassignmentCount}회로 지연 {summary.SavedDelayMinutes}분 절약";
+        _daySummaryAirlinesLabel.Text = summary.Airlines.Count == 0
+            ? $"평판 {summary.ReputationScore} · 항공사별 만족 데이터 없음"
+            : $"평판 {summary.ReputationScore}\n{string.Join("  │  ", summary.Airlines.Select(airline => $"{airline.AirlineCode} {airline.Band}({airline.AverageSatisfaction})"))}";
+        _metricsLabel.Text = $"OTP {summary.OtpPercent}%   만족 {summary.AverageSatisfaction}   평판 {summary.ReputationScore}";
+        _daySummaryPanel.Visible = true;
+        _daySummaryPanel.MoveToFront();
+        AnimateDaySummaryOnce();
+    }
+
+    private void SaveReplayCopy()
+    {
+        if (_session is null || string.IsNullOrWhiteSpace(_session.ReplayPath) || !File.Exists(_session.ReplayPath))
+        {
+            PushUiToast("저장할 리플레이가 없습니다.", isError: true);
+            return;
+        }
+
+        var target = Path.Combine(_logsRoot, $"replay-saved-{DateTime.Now:yyyyMMdd-HHmmss}.json");
+        File.Copy(_session.ReplayPath, target, overwrite: true);
+        PushUiToast($"리플레이 저장: {Path.GetFileName(target)}", isError: false);
+    }
+
+    private void AnimateDaySummaryOnce()
+    {
+        _daySummaryPanel.Modulate = new Color(1, 1, 1, 0);
+        var tween = CreateTween();
+        tween.TweenProperty(_daySummaryPanel, "modulate:a", 1.0f, 0.15d);
+        tween.TweenProperty(_daySummaryMetricsLabel, "modulate:a", 0.15f, 0.08d);
+        tween.TweenProperty(_daySummaryMetricsLabel, "modulate:a", 1.0f, 0.08d);
     }
 
     private void AddDetailSection(VBoxContainer parent, string title, IEnumerable<Node> rows)
@@ -836,15 +974,29 @@ public partial class Main : Control
             return $"배치 불가: {preview.RejectionReason}";
         }
 
-        var affected = preview.AffectedFlights
+        var affectedFlights = preview.AffectedFlights
             .Where(flight => flight.DelayDeltaMinutes != 0 || string.Equals(flight.FlightNumber, selectedFlightNumber, StringComparison.OrdinalIgnoreCase))
-            .Select(flight => $"{flight.FlightNumber} {(flight.DelayDeltaMinutes > 0 ? "+" : string.Empty)}{flight.DelayDeltaMinutes}m / 예상 {flight.PredictedDelayMinutes}m")
+            .ToArray();
+        var downstream = affectedFlights
+            .Where(flight => flight.CascadeDepth > 0 && flight.DelayDeltaMinutes != 0)
+            .ToArray();
+        var downstreamTotal = downstream.Where(flight => flight.DelayDeltaMinutes > 0).Sum(flight => flight.DelayDeltaMinutes);
+        var curfewText = downstream.Any(flight => flight.IsCurfewThreat) ? " / 커퓨 위협" : string.Empty;
+        var summary = downstream.Length > 0
+            ? $"후속 {downstream.Length}편 · 총 +{downstreamTotal}m{curfewText}"
+            : "후속 영향 없음";
+        var affected = affectedFlights
+            .Select(flight =>
+            {
+                var threat = flight.IsCurfewThreat ? " / 커퓨" : string.Empty;
+                return $"{flight.FlightNumber} {(flight.DelayDeltaMinutes > 0 ? "+" : string.Empty)}{flight.DelayDeltaMinutes}m / 예상 {flight.PredictedDelayMinutes}m{threat}";
+            })
             .ToArray();
 
         var actionText = _isRotationShiftDrag ? "시프트 가능" : "배치 가능";
         return affected.Length == 0
-            ? $"{actionText}: {_dragSlotTime.Value:hh\\:mm} (영향 편 없음)"
-            : $"{actionText}: {_dragSlotTime.Value:hh\\:mm}\n{string.Join("\n", affected)}";
+            ? $"{actionText}: {_dragSlotTime.Value:hh\\:mm} ({summary})"
+            : $"{actionText}: {_dragSlotTime.Value:hh\\:mm} / {summary}\n{string.Join("\n", affected)}";
     }
 
     private void ConsumeRecords(IReadOnlyList<SimEventRecord> records)
@@ -1058,7 +1210,8 @@ public partial class Main : Control
             _session.SetSpeed(SimulationSpeed.SixteenX);
 
             var iterations = 0;
-            while (_session.CurrentTime < targetTime && !_session.IsComplete && iterations < 240)
+            var maxIterations = Math.Max(240, simMinutes * 2);
+            while (_session.CurrentTime < targetTime && !_session.IsComplete && iterations < maxIterations)
             {
                 _session.AdvanceFrame(1.0d);
                 ConsumeRecords(_session.DrainNewRecords());
@@ -1071,6 +1224,58 @@ public partial class Main : Control
         finally
         {
             _suppressToasts = false;
+        }
+    }
+
+    private void ApplyCaptureDragPreviewIfRequested()
+    {
+        if (_session is null)
+        {
+            return;
+        }
+
+        var flightNumber = System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_CAPTURE_DRAG_FLIGHT");
+        var slotText = System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_CAPTURE_DRAG_SLOT");
+        if (string.IsNullOrWhiteSpace(flightNumber) ||
+            string.IsNullOrWhiteSpace(slotText) ||
+            !TimeSpan.TryParseExact(slotText, @"hh\:mm", null, out var slotTime))
+        {
+            return;
+        }
+
+        _dragFlightNumber = flightNumber;
+        _selectedFlightNumber = flightNumber;
+        _dragSlotTime = slotTime;
+        _dragStandId = null;
+        _dragRejectionReason = null;
+        _isRotationShiftDrag = string.Equals(System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_CAPTURE_DRAG_ROTATION"), "1", StringComparison.OrdinalIgnoreCase);
+        _slotPreviews = _isRotationShiftDrag
+            ? _session.BuildRotationShiftPreviewMap(flightNumber)
+            : _session.BuildSlotPreviewMap(flightNumber);
+        _standPreviews = Array.Empty<StandReassignPreview>();
+        _dragRejectionReason = _slotPreviews.FirstOrDefault(item => item.SlotTime == slotTime)?.RejectionReason;
+        RefreshViewsAndDetails();
+    }
+
+    private void ApplyCaptureBoardZoomIfRequested()
+    {
+        var zoomText = System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_CAPTURE_BOARD_ZOOM");
+        if (string.IsNullOrWhiteSpace(zoomText))
+        {
+            return;
+        }
+
+        var zoom = zoomText.Trim().ToLowerInvariant() switch
+        {
+            "1.5h" => BoardZoomLevel.OnePointFiveHours,
+            "3h" => BoardZoomLevel.ThreeHours,
+            "6h" => BoardZoomLevel.SixHours,
+            _ => (BoardZoomLevel?)null,
+        };
+
+        if (zoom.HasValue)
+        {
+            SetBoardZoom(zoom.Value);
         }
     }
 
@@ -1107,7 +1312,9 @@ public partial class Main : Control
 
             if (string.IsNullOrWhiteSpace(_captureTowerPath) && _boardSnapshot is not null)
             {
-                var targetScroll = _slotBoard.GetRecommendedScrollX(_boardSnapshot.CurrentTime, _boardScroll.Size.X);
+                var targetScroll = _dragSlotTime.HasValue
+                    ? _slotBoard.GetScrollXForCenterTime(_dragSlotTime.Value, _boardScroll.Size.X)
+                    : _slotBoard.GetRecommendedScrollX(_boardSnapshot.CurrentTime, _boardScroll.Size.X);
                 _boardScroll.ScrollHorizontal = targetScroll;
                 _boardScroll.GetHScrollBar().Value = targetScroll;
                 await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
@@ -1233,6 +1440,18 @@ public partial class Main : Control
         }
 
         return $"{(int)remaining.TotalHours:00}:{remaining.Minutes:00}";
+    }
+
+    private static string FormatCurrency(int value)
+    {
+        var sign = value >= 0 ? "+" : "-";
+        var absolute = Math.Abs(value);
+        if (absolute >= 1_000_000)
+        {
+            return $"{sign}₩{absolute / 1_000_000.0d:0.#}M";
+        }
+
+        return $"{sign}₩{absolute:N0}";
     }
 
     private static string FormatPassengerPhase(PassengerPhase phase)

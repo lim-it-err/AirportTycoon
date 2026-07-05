@@ -638,6 +638,8 @@ public partial class SlotBoardControl : Control
             return;
         }
 
+        DrawCascadeSummaryBadge(preview);
+
         foreach (var affected in preview.AffectedFlights.Where(flight => flight.DelayDeltaMinutes != 0))
         {
             var flight = _snapshot?.Flights.FirstOrDefault(item => string.Equals(item.FlightNumber, affected.FlightNumber, StringComparison.OrdinalIgnoreCase));
@@ -648,8 +650,38 @@ public partial class SlotBoardControl : Control
 
             var rect = GetRunwayBlockRect(flight);
             var text = $"{(affected.DelayDeltaMinutes > 0 ? "+" : string.Empty)}{affected.DelayDeltaMinutes}m";
-            DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X, rect.Position.Y - 6.0f), text, HorizontalAlignment.Left, rect.Size.X, 10, new Color("#E5A93D"));
+            DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X, rect.Position.Y - 6.0f), text, HorizontalAlignment.Left, rect.Size.X, 10, affected.IsCurfewThreat ? new Color("#F09090") : new Color("#E5A93D"));
         }
+    }
+
+    private void DrawCascadeSummaryBadge(BoardSlotPreview preview)
+    {
+        if (!_dragSlotTime.HasValue)
+        {
+            return;
+        }
+
+        var downstream = preview.AffectedFlights
+            .Where(flight =>
+                flight.CascadeDepth > 0 &&
+                flight.DelayDeltaMinutes != 0 &&
+                !string.Equals(flight.FlightNumber, _dragFlightNumber, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        if (downstream.Length == 0)
+        {
+            return;
+        }
+
+        var totalDelay = downstream.Where(flight => flight.DelayDeltaMinutes > 0).Sum(flight => flight.DelayDeltaMinutes);
+        var hasCurfewThreat = downstream.Any(flight => flight.IsCurfewThreat);
+        var text = $"후속 {downstream.Length}편 · 총 +{totalDelay}m";
+        var fontSize = 12;
+        var textSize = ThemeDB.FallbackFont.GetStringSize(text, HorizontalAlignment.Left, -1, fontSize);
+        var x = GetSlotX(_dragSlotTime.Value) + 14.0f;
+        var rect = new Rect2(x, HeaderHeight + RunwayRowHeight + 8.0f, textSize.X + 16.0f, 22.0f);
+        DrawRect(rect, hasCurfewThreat ? new Color("#4A1F1F") : new Color("#24314A"));
+        DrawRect(rect, hasCurfewThreat ? new Color("#F09090") : new Color("#E5A93D"), false, 1.5f);
+        DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 8.0f, rect.Position.Y + 15.0f), text, HorizontalAlignment.Left, rect.Size.X - 12.0f, fontSize, hasCurfewThreat ? new Color("#F09090") : new Color("#F7D693"));
     }
 
     private void DrawOverlapStripe(Rect2 rect)

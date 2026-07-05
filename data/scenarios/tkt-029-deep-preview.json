@@ -1,0 +1,38 @@
+{
+  "scenarioId": "tkt-029-deep-preview",
+  "runwayId": "RWY07",
+  "startTime": "05:30",
+  "endTime": "09:25",
+  "rotations": [
+    {
+      "rotationId": "ROT-2901",
+      "aircraftId": "HL2901",
+      "aircraftType": "B738",
+      "arrivalFlightNumber": "AT2901",
+      "departureFlightNumber": "AT2902",
+      "arrivalSlotTime": "06:00",
+      "departureSlotTime": "06:40",
+      "minimumTurnaroundMinutes": 35
+    },
+    {
+      "rotationId": "ROT-2902",
+      "aircraftId": "HL2901",
+      "aircraftType": "B738",
+      "arrivalFlightNumber": "AT2911",
+      "departureFlightNumber": "AT2912",
+      "arrivalSlotTime": "07:20",
+      "departureSlotTime": "08:00",
+      "minimumTurnaroundMinutes": 35
+    },
+    {
+      "rotationId": "ROT-2903",
+      "aircraftId": "HL2901",
+      "aircraftType": "B738",
+      "arrivalFlightNumber": "AT2921",
+      "departureFlightNumber": "AT2922",
+      "arrivalSlotTime": "08:40",
+      "departureSlotTime": "09:20",
+      "minimumTurnaroundMinutes": 35
+    }
+  ]
+}

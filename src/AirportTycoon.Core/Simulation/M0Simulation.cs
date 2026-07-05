@@ -128,6 +128,13 @@ public sealed class M0Simulation
         return new ReassignPreview(evaluation.CanApply, evaluation.RejectionReason, evaluation.AffectedFlights);
     }
 
+    public ReassignPreview PreviewReassignDeep(string flightNumber, TimeSpan newSlotTime)
+    {
+        var rotationState = FindRotationState(flightNumber);
+        var evaluation = EvaluateDeepReassignment(rotationState, flightNumber, newSlotTime);
+        return new ReassignPreview(evaluation.CanApply, evaluation.RejectionReason, evaluation.AffectedFlights);
+    }
+
     public ReassignResult ReassignSlot(string flightNumber, TimeSpan newSlotTime)
     {
         _replayCommandSink?.Record(new ReplayCommand(_clock.CurrentTime, ReplayCommandType.ReassignSlot, flightNumber, newSlotTime));
@@ -156,6 +163,32 @@ public sealed class M0Simulation
             SimEventField.FromString("flight", flightNumber),
             SimEventField.FromString("runway", _scenario.RunwayId),
             SimEventField.FromString("slot", newSlotTime.ToString(@"hh\:mm")),
+            SimEventField.FromNumber("savedDelayMin", CalculateSavedDelayMinutes(evaluation.AffectedFlights)),
+        });
+
+        return new ReassignResult(true, null, evaluation.AffectedFlights);
+    }
+
+    public ReassignResult ReassignSlotDeep(string flightNumber, TimeSpan newSlotTime)
+    {
+        _replayCommandSink?.Record(new ReplayCommand(_clock.CurrentTime, ReplayCommandType.ReassignSlot, flightNumber, newSlotTime, useDeepCascade: true));
+
+        var rotationState = FindRotationState(flightNumber);
+        var evaluation = EvaluateDeepReassignment(rotationState, flightNumber, newSlotTime);
+        if (!evaluation.CanApply)
+        {
+            EmitReassignmentRejected(flightNumber, newSlotTime, evaluation.RejectionReason ?? "재배정이 거부되었습니다.");
+            return new ReassignResult(false, evaluation.RejectionReason, evaluation.AffectedFlights);
+        }
+
+        ApplyDeepEvaluation(evaluation, flightNumber);
+        EmitEvent("SlotReassigned", new[]
+        {
+            SimEventField.FromString("flight", flightNumber),
+            SimEventField.FromString("runway", _scenario.RunwayId),
+            SimEventField.FromString("slot", newSlotTime.ToString(@"hh\:mm")),
+            SimEventField.FromString("mode", "DeepCascade"),
+            SimEventField.FromNumber("savedDelayMin", CalculateSavedDelayMinutes(evaluation.AffectedFlights)),
         });
 
         return new ReassignResult(true, null, evaluation.AffectedFlights);
@@ -165,6 +198,13 @@ public sealed class M0Simulation
     {
         var rotationState = FindRotationStateByRotationId(rotationId);
         var evaluation = EvaluateRotationShift(rotationState, deltaMinutes);
+        return new ReassignPreview(evaluation.CanApply, evaluation.RejectionReason, evaluation.AffectedFlights);
+    }
+
+    public ReassignPreview PreviewShiftRotationDeep(string rotationId, int deltaMinutes)
+    {
+        var rotationState = FindRotationStateByRotationId(rotationId);
+        var evaluation = EvaluateDeepRotationShift(rotationState, deltaMinutes);
         return new ReassignPreview(evaluation.CanApply, evaluation.RejectionReason, evaluation.AffectedFlights);
     }
 
@@ -209,6 +249,33 @@ public sealed class M0Simulation
             SimEventField.FromNumber("deltaMinutes", deltaMinutes),
             SimEventField.FromString("arrivalSlot", newArrivalSlot.ToString(@"hh\:mm")),
             SimEventField.FromString("departureSlot", newDepartureSlot.ToString(@"hh\:mm")),
+        });
+
+        return new ReassignResult(true, null, evaluation.AffectedFlights);
+    }
+
+    public ReassignResult ShiftRotationDeep(string rotationId, int deltaMinutes)
+    {
+        _replayCommandSink?.Record(new ReplayCommand(_clock.CurrentTime, ReplayCommandType.ShiftRotation, rotationId: rotationId, deltaMinutes: deltaMinutes, useDeepCascade: true));
+
+        var rotationState = FindRotationStateByRotationId(rotationId);
+        var evaluation = EvaluateDeepRotationShift(rotationState, deltaMinutes);
+        if (!evaluation.CanApply)
+        {
+            EmitRotationShiftRejected(rotationState, deltaMinutes, evaluation.RejectionReason ?? "로테이션 시프트가 거부되었습니다.");
+            return new ReassignResult(false, evaluation.RejectionReason, evaluation.AffectedFlights);
+        }
+
+        ApplyDeepEvaluation(evaluation, rotationState.Plan.ArrivalFlightNumber, rotationState.Plan.DepartureFlightNumber);
+        EmitEvent("RotationShifted", new[]
+        {
+            SimEventField.FromString("rotationId", rotationState.Plan.RotationId),
+            SimEventField.FromString("arrivalFlight", rotationState.Plan.ArrivalFlightNumber),
+            SimEventField.FromString("departureFlight", rotationState.Plan.DepartureFlightNumber),
+            SimEventField.FromNumber("deltaMinutes", deltaMinutes),
+            SimEventField.FromString("arrivalSlot", evaluation.FinalSlotTimesByFlight[rotationState.Plan.ArrivalFlightNumber].ToString(@"hh\:mm")),
+            SimEventField.FromString("departureSlot", evaluation.FinalSlotTimesByFlight[rotationState.Plan.DepartureFlightNumber].ToString(@"hh\:mm")),
+            SimEventField.FromString("mode", "DeepCascade"),
         });
 
         return new ReassignResult(true, null, evaluation.AffectedFlights);
@@ -644,6 +711,8 @@ public sealed class M0Simulation
                         {
                             SimEventField.FromString("flight", state.Plan.DepartureFlightNumber),
                             SimEventField.FromString("aircraft", state.Plan.AircraftId),
+                            SimEventField.FromString("aircraftType", state.Plan.AircraftTypeId ?? string.Empty),
+                            SimEventField.FromString("sizeClass", GetAircraftSizeClass(state)),
                             SimEventField.FromString("runway", _scenario.RunwayId),
                             SimEventField.FromString("slot", departureSlot.Value.ToString(@"hh\:mm")),
                         });
@@ -1017,6 +1086,309 @@ public sealed class M0Simulation
         };
     }
 
+    private DeepReassignmentEvaluation EvaluateDeepReassignment(FlightRotationState state, string flightNumber, TimeSpan newSlotTime)
+    {
+        var evaluation = BuildDeepEvaluation(new[] { new SlotMove(flightNumber, newSlotTime) }, new[] { flightNumber });
+        if (!evaluation.CanApply)
+        {
+            return evaluation;
+        }
+
+        if (IsArrivalFlight(state, flightNumber))
+        {
+            var arrivalLowerBound = Max(_clock.CurrentTime, state.ActualArrivalTime);
+            if (newSlotTime < arrivalLowerBound)
+            {
+                return evaluation.WithRejection("도착 슬롯은 현재 시각 또는 실제 ETA보다 앞당길 수 없습니다.");
+            }
+        }
+        else if (newSlotTime < GetOperationalReadyForDepartureTime(state))
+        {
+            return evaluation.WithRejection("기체 연결 턴어라운드 최소 시간 위반입니다.");
+        }
+
+        return evaluation;
+    }
+
+    private DeepReassignmentEvaluation EvaluateDeepRotationShift(FlightRotationState state, int deltaMinutes)
+    {
+        var affectedFlights = BuildShiftAffectedFlights(state, deltaMinutes);
+        if (deltaMinutes % 5 != 0)
+        {
+            return DeepReassignmentEvaluation.Rejected("로테이션 시프트는 5분 단위여야 합니다.", affectedFlights);
+        }
+
+        if (HasStandOccupancyStarted(state))
+        {
+            return DeepReassignmentEvaluation.Rejected("이미 점유가 시작된 로테이션은 시프트할 수 없습니다.", affectedFlights);
+        }
+
+        if (state.Phase != FlightPhase.Scheduled)
+        {
+            return DeepReassignmentEvaluation.Rejected("이미 착륙한 로테이션은 시프트할 수 없습니다.", affectedFlights);
+        }
+
+        var currentDepartureSlot = _slotTable.GetAssignedSlot(state.Plan.DepartureFlightNumber);
+        if (!currentDepartureSlot.HasValue)
+        {
+            return DeepReassignmentEvaluation.Rejected("출발 슬롯이 없는 로테이션은 시프트할 수 없습니다.", affectedFlights);
+        }
+
+        var delta = TimeSpan.FromMinutes(deltaMinutes);
+        var newArrivalSlot = state.AssignedArrivalSlotTime + delta;
+        var newDepartureSlot = currentDepartureSlot.Value + delta;
+        if (newArrivalSlot < TimeSpan.Zero || newDepartureSlot < TimeSpan.Zero)
+        {
+            return DeepReassignmentEvaluation.Rejected("시나리오 시작 전 슬롯으로는 시프트할 수 없습니다.", affectedFlights);
+        }
+
+        var arrivalLowerBound = Max(_clock.CurrentTime, state.ActualArrivalTime);
+        if (newArrivalSlot < arrivalLowerBound)
+        {
+            return DeepReassignmentEvaluation.Rejected("도착 슬롯은 현재 시각 또는 실제 ETA보다 앞당길 수 없습니다.", affectedFlights);
+        }
+
+        if (WouldOverlapShiftedStandPlan(state, newArrivalSlot, newDepartureSlot))
+        {
+            return DeepReassignmentEvaluation.Rejected("PlannedOverlap", affectedFlights);
+        }
+
+        return BuildDeepEvaluation(
+            new[]
+            {
+                new SlotMove(state.Plan.ArrivalFlightNumber, newArrivalSlot),
+                new SlotMove(state.Plan.DepartureFlightNumber, newDepartureSlot),
+            },
+            new[] { state.Plan.ArrivalFlightNumber, state.Plan.DepartureFlightNumber });
+    }
+
+    private DeepReassignmentEvaluation BuildDeepEvaluation(IReadOnlyList<SlotMove> seedMoves, IEnumerable<string> primaryFlights)
+    {
+        var primaryFlightSet = new HashSet<string>(primaryFlights, StringComparer.OrdinalIgnoreCase);
+        var originalSlotTimes = _slotTable.GetAllAssignments()
+            .ToDictionary(assignment => assignment.FlightNumber, assignment => assignment.SlotTime, StringComparer.OrdinalIgnoreCase);
+        var finalSlotTimes = originalSlotTimes
+            .ToDictionary(item => item.Key, item => (TimeSpan?)item.Value, StringComparer.OrdinalIgnoreCase);
+
+        foreach (var move in seedMoves)
+        {
+            if (!originalSlotTimes.ContainsKey(move.FlightNumber))
+            {
+                return DeepReassignmentEvaluation.Rejected("기존 슬롯 배정이 없습니다.", Array.Empty<ReassignAffectedFlight>());
+            }
+
+            if (move.SlotTime < TimeSpan.Zero)
+            {
+                return DeepReassignmentEvaluation.Rejected("시나리오 시작 전 슬롯으로는 이동할 수 없습니다.", Array.Empty<ReassignAffectedFlight>());
+            }
+        }
+
+        var duplicateSeed = seedMoves.GroupBy(move => move.SlotTime).FirstOrDefault(group => group.Count() > 1);
+        if (duplicateSeed is not null)
+        {
+            return DeepReassignmentEvaluation.Rejected($"여러 편이 같은 슬롯 {duplicateSeed.Key:hh\\:mm} 으로 이동하려 합니다.", Array.Empty<ReassignAffectedFlight>());
+        }
+
+        foreach (var move in seedMoves)
+        {
+            finalSlotTimes[move.FlightNumber] = null;
+        }
+
+        foreach (var move in seedMoves)
+        {
+            if (!MoveWithSlotCascade(move.FlightNumber, move.SlotTime, finalSlotTimes, out var rejectionReason))
+            {
+                var unchangedAffected = BuildDeepAffectedFlights(originalSlotTimes, originalSlotTimes, primaryFlightSet, out var unchangedArrivalDelays);
+                return new DeepReassignmentEvaluation(false, rejectionReason, unchangedAffected, originalSlotTimes, originalSlotTimes, unchangedArrivalDelays);
+            }
+        }
+
+        var compactFinalSlotTimes = new Dictionary<string, TimeSpan>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in finalSlotTimes)
+        {
+            if (!item.Value.HasValue)
+            {
+                return DeepReassignmentEvaluation.Rejected("슬롯 캐스케이드 계산 중 빈 슬롯 배정이 남았습니다.", Array.Empty<ReassignAffectedFlight>());
+            }
+
+            compactFinalSlotTimes[item.Key] = item.Value.Value;
+        }
+
+        var affectedFlights = BuildDeepAffectedFlights(originalSlotTimes, compactFinalSlotTimes, primaryFlightSet, out var finalArrivalDelays);
+        return new DeepReassignmentEvaluation(true, null, affectedFlights, originalSlotTimes, compactFinalSlotTimes, finalArrivalDelays);
+    }
+
+    private bool MoveWithSlotCascade(string flightNumber, TimeSpan slotTime, IDictionary<string, TimeSpan?> finalSlotTimes, out string? rejectionReason)
+    {
+        if (slotTime > _scenario.EndTime)
+        {
+            rejectionReason = "커퓨 또는 시나리오 종료 시각 이후 슬롯입니다.";
+            return false;
+        }
+
+        var occupyingFlight = finalSlotTimes
+            .FirstOrDefault(item =>
+                item.Value.HasValue &&
+                item.Value.Value == slotTime &&
+                !string.Equals(item.Key, flightNumber, StringComparison.OrdinalIgnoreCase))
+            .Key;
+
+        if (!string.IsNullOrWhiteSpace(occupyingFlight) &&
+            !MoveWithSlotCascade(occupyingFlight, slotTime + TimeSpan.FromMinutes(5), finalSlotTimes, out rejectionReason))
+        {
+            return false;
+        }
+
+        finalSlotTimes[flightNumber] = slotTime;
+        rejectionReason = null;
+        return true;
+    }
+
+    private IReadOnlyList<ReassignAffectedFlight> BuildDeepAffectedFlights(
+        IReadOnlyDictionary<string, TimeSpan> originalSlotTimes,
+        IReadOnlyDictionary<string, TimeSpan> finalSlotTimes,
+        ISet<string> primaryFlights,
+        out IReadOnlyDictionary<string, int> finalArrivalDelays)
+    {
+        var originalImpacts = CalculateDeepFlightImpacts(originalSlotTimes);
+        var finalImpacts = CalculateDeepFlightImpacts(finalSlotTimes);
+        finalArrivalDelays = _rotationStates.ToDictionary(
+            state => state.Plan.ArrivalFlightNumber,
+            state => finalImpacts.TryGetValue(state.Plan.ArrivalFlightNumber, out var impact) ? impact.PredictedDelayMinutes : state.CurrentArrivalDelayMinutes,
+            StringComparer.OrdinalIgnoreCase);
+
+        return finalImpacts
+            .OrderBy(item => item.Value.ActualTime)
+            .ThenBy(item => item.Key, StringComparer.OrdinalIgnoreCase)
+            .Where(item =>
+                primaryFlights.Contains(item.Key) ||
+                !originalImpacts.TryGetValue(item.Key, out var originalImpact) ||
+                item.Value.ActualDeltaMinutes(originalImpact) != 0 ||
+                originalSlotTimes.TryGetValue(item.Key, out var originalSlot) && finalSlotTimes.TryGetValue(item.Key, out var finalSlot) && originalSlot != finalSlot)
+            .Select(item =>
+            {
+                originalImpacts.TryGetValue(item.Key, out var originalImpact);
+                var delta = originalImpact is null ? 0 : item.Value.ActualDeltaMinutes(originalImpact);
+                return new ReassignAffectedFlight(
+                    item.Key,
+                    delta,
+                    item.Value.PredictedDelayMinutes,
+                    item.Value.ActualTime > _scenario.EndTime,
+                    primaryFlights.Contains(item.Key) ? 0 : 1);
+            })
+            .ToArray();
+    }
+
+    private IReadOnlyDictionary<string, FlightImpact> CalculateDeepFlightImpacts(IReadOnlyDictionary<string, TimeSpan> slotTimesByFlight)
+    {
+        var impacts = new Dictionary<string, FlightImpact>(StringComparer.OrdinalIgnoreCase);
+        foreach (var aircraftGroup in _rotationStates
+            .GroupBy(state => state.Plan.AircraftId, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(group => group.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            FlightRotationState? previousState = null;
+            FlightImpact? previousDepartureImpact = null;
+            foreach (var state in aircraftGroup.OrderBy(state => state.Plan.ArrivalSlotTime).ThenBy(state => state.Plan.RotationId, StringComparer.OrdinalIgnoreCase))
+            {
+                if (!slotTimesByFlight.TryGetValue(state.Plan.ArrivalFlightNumber, out var arrivalSlot))
+                {
+                    previousState = state;
+                    previousDepartureImpact = null;
+                    continue;
+                }
+
+                var arrivalActual = arrivalSlot + TimeSpan.FromMinutes(state.CurrentArrivalDelayMinutes);
+                if (previousState is not null && previousDepartureImpact is not null)
+                {
+                    var previousDepartureSlot = _slotTable.GetAssignedSlot(previousState.Plan.DepartureFlightNumber) ?? previousState.Plan.DepartureSlotTime;
+                    if (previousDepartureSlot.HasValue)
+                    {
+                        var plannedAirborneGap = state.Plan.ArrivalSlotTime - previousDepartureSlot.Value;
+                        if (plannedAirborneGap < TimeSpan.Zero)
+                        {
+                            plannedAirborneGap = TimeSpan.Zero;
+                        }
+
+                        var earliestArrivalFromAircraft = previousDepartureImpact.ActualTime + plannedAirborneGap;
+                        if (earliestArrivalFromAircraft > arrivalActual)
+                        {
+                            arrivalActual = earliestArrivalFromAircraft;
+                        }
+                    }
+                }
+
+                var arrivalDelay = Math.Max(0, (int)Math.Ceiling((arrivalActual - arrivalSlot).TotalMinutes));
+                impacts[state.Plan.ArrivalFlightNumber] = new FlightImpact(arrivalActual, arrivalDelay);
+
+                if (slotTimesByFlight.TryGetValue(state.Plan.DepartureFlightNumber, out var departureSlot))
+                {
+                    var readyAt = arrivalActual + TimeSpan.FromMinutes(state.Plan.MinimumTurnaroundMinutes + GetProjectedTurnaroundPenaltyMinutes(state));
+                    var departureActual = departureSlot > readyAt ? departureSlot : readyAt;
+                    var departureDelay = Math.Max(0, (int)Math.Ceiling((departureActual - departureSlot).TotalMinutes));
+                    previousDepartureImpact = new FlightImpact(departureActual, departureDelay);
+                    impacts[state.Plan.DepartureFlightNumber] = previousDepartureImpact;
+                }
+                else
+                {
+                    previousDepartureImpact = null;
+                }
+
+                previousState = state;
+            }
+        }
+
+        return impacts;
+    }
+
+    private void ApplyDeepEvaluation(DeepReassignmentEvaluation evaluation, params string[] primaryFlights)
+    {
+        var changedSlotTimes = evaluation.FinalSlotTimesByFlight
+            .Where(item => evaluation.OriginalSlotTimesByFlight.TryGetValue(item.Key, out var originalSlot) && originalSlot != item.Value)
+            .ToDictionary(item => item.Key, item => item.Value, StringComparer.OrdinalIgnoreCase);
+
+        if (!_slotTable.TryReassignMany(changedSlotTimes, _clock.CurrentTime, out var rejectionReason))
+        {
+            throw new InvalidOperationException(rejectionReason);
+        }
+
+        foreach (var state in _rotationStates)
+        {
+            if (evaluation.FinalSlotTimesByFlight.TryGetValue(state.Plan.ArrivalFlightNumber, out var arrivalSlot))
+            {
+                state.AssignedArrivalSlotTime = arrivalSlot;
+            }
+
+            if (evaluation.FinalArrivalDelaysByFlight.TryGetValue(state.Plan.ArrivalFlightNumber, out var arrivalDelay))
+            {
+                state.CurrentArrivalDelayMinutes = arrivalDelay;
+            }
+
+            if (state.Phase != FlightPhase.Departed)
+            {
+                state.TurnaroundWarningEmitted = false;
+                TryEmitPredictedTurnaroundWarning(state);
+            }
+        }
+
+        var primaryFlightSet = new HashSet<string>(primaryFlights, StringComparer.OrdinalIgnoreCase);
+        foreach (var item in changedSlotTimes.OrderBy(item => item.Value).ThenBy(item => item.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            if (primaryFlightSet.Contains(item.Key))
+            {
+                continue;
+            }
+
+            EmitEvent("SlotCascadeShifted", new[]
+            {
+                SimEventField.FromString("flight", item.Key),
+                SimEventField.FromString("runway", _scenario.RunwayId),
+                SimEventField.FromString("fromSlot", evaluation.OriginalSlotTimesByFlight[item.Key].ToString(@"hh\:mm")),
+                SimEventField.FromString("toSlot", item.Value.ToString(@"hh\:mm")),
+                SimEventField.FromString("reason", "DeepPreviewCascade"),
+            });
+        }
+    }
+
     private static int CalculateDepartureDelayMinutes(TimeSpan readyForDepartureTime, TimeSpan? departureSlot)
     {
         if (!departureSlot.HasValue)
@@ -1025,6 +1397,13 @@ public sealed class M0Simulation
         }
 
         return Math.Max(0, (int)(readyForDepartureTime - departureSlot.Value).TotalMinutes);
+    }
+
+    private static int CalculateSavedDelayMinutes(IEnumerable<ReassignAffectedFlight> affectedFlights)
+    {
+        return affectedFlights
+            .Where(flight => flight.DelayDeltaMinutes < 0)
+            .Sum(flight => -flight.DelayDeltaMinutes);
     }
 
     private static TimeSpan Max(TimeSpan left, TimeSpan right)
@@ -2020,6 +2399,14 @@ public sealed class M0Simulation
             : state.PreferredStandId;
     }
 
+    private string GetAircraftSizeClass(FlightRotationState state)
+    {
+        return !string.IsNullOrWhiteSpace(state.Plan.AircraftTypeId) &&
+               _aircraftTypesById.TryGetValue(state.Plan.AircraftTypeId, out var aircraftType)
+            ? aircraftType.SizeClass.ToString()
+            : string.Empty;
+    }
+
     private StandType? GetAssignedStandTypeValue(FlightRotationState state)
     {
         if (state.CurrentStandType.HasValue)
@@ -2113,6 +2500,84 @@ public sealed class M0Simulation
         public BusTripTicket Ticket { get; }
 
         public TimeSpan ReturnAt { get; }
+    }
+
+    private sealed class SlotMove
+    {
+        public SlotMove(string flightNumber, TimeSpan slotTime)
+        {
+            FlightNumber = flightNumber;
+            SlotTime = slotTime;
+        }
+
+        public string FlightNumber { get; }
+
+        public TimeSpan SlotTime { get; }
+    }
+
+    private sealed class FlightImpact
+    {
+        public FlightImpact(TimeSpan actualTime, int predictedDelayMinutes)
+        {
+            ActualTime = actualTime;
+            PredictedDelayMinutes = predictedDelayMinutes;
+        }
+
+        public TimeSpan ActualTime { get; }
+
+        public int PredictedDelayMinutes { get; }
+
+        public int ActualDeltaMinutes(FlightImpact original)
+        {
+            return (int)Math.Ceiling((ActualTime - original.ActualTime).TotalMinutes);
+        }
+    }
+
+    private sealed class DeepReassignmentEvaluation
+    {
+        public DeepReassignmentEvaluation(
+            bool canApply,
+            string? rejectionReason,
+            IReadOnlyList<ReassignAffectedFlight> affectedFlights,
+            IReadOnlyDictionary<string, TimeSpan> originalSlotTimesByFlight,
+            IReadOnlyDictionary<string, TimeSpan> finalSlotTimesByFlight,
+            IReadOnlyDictionary<string, int> finalArrivalDelaysByFlight)
+        {
+            CanApply = canApply;
+            RejectionReason = rejectionReason;
+            AffectedFlights = affectedFlights;
+            OriginalSlotTimesByFlight = originalSlotTimesByFlight;
+            FinalSlotTimesByFlight = finalSlotTimesByFlight;
+            FinalArrivalDelaysByFlight = finalArrivalDelaysByFlight;
+        }
+
+        public bool CanApply { get; }
+
+        public string? RejectionReason { get; }
+
+        public IReadOnlyList<ReassignAffectedFlight> AffectedFlights { get; }
+
+        public IReadOnlyDictionary<string, TimeSpan> OriginalSlotTimesByFlight { get; }
+
+        public IReadOnlyDictionary<string, TimeSpan> FinalSlotTimesByFlight { get; }
+
+        public IReadOnlyDictionary<string, int> FinalArrivalDelaysByFlight { get; }
+
+        public DeepReassignmentEvaluation WithRejection(string rejectionReason)
+        {
+            return new DeepReassignmentEvaluation(false, rejectionReason, AffectedFlights, OriginalSlotTimesByFlight, FinalSlotTimesByFlight, FinalArrivalDelaysByFlight);
+        }
+
+        public static DeepReassignmentEvaluation Rejected(string rejectionReason, IReadOnlyList<ReassignAffectedFlight> affectedFlights)
+        {
+            return new DeepReassignmentEvaluation(
+                false,
+                rejectionReason,
+                affectedFlights,
+                new Dictionary<string, TimeSpan>(StringComparer.OrdinalIgnoreCase),
+                new Dictionary<string, TimeSpan>(StringComparer.OrdinalIgnoreCase),
+                new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase));
+        }
     }
 
     private sealed class ReassignmentEvaluation

@@ -3,7 +3,12 @@ param(
     [ValidateSet('board', 'tower')]
     [string]$View = "board",
     [int]$AdvanceMinutes = 0,
-    [string]$ScenarioPath = ""
+    [ValidateSet('', '1.5h', '3h', '6h')]
+    [string]$BoardZoom = "",
+    [string]$ScenarioPath = "",
+    [string]$DragFlight = "",
+    [string]$DragSlot = "",
+    [switch]$RotationShift
 )
 
 $ErrorActionPreference = 'Stop'
@@ -49,8 +54,20 @@ try {
     }
     $env:AIRPORTTYCOON_CAPTURE_SIM_MINUTES = [Math]::Max(0, $AdvanceMinutes)
     $env:AIRPORTTYCOON_CAPTURE_EXIT = '1'
+    if (-not [string]::IsNullOrWhiteSpace($BoardZoom)) {
+        $env:AIRPORTTYCOON_CAPTURE_BOARD_ZOOM = $BoardZoom
+    }
     if (-not [string]::IsNullOrWhiteSpace($ScenarioPath)) {
         $env:AIRPORTTYCOON_SCENARIO_PATH = $ScenarioPath
+    }
+    if (-not [string]::IsNullOrWhiteSpace($DragFlight)) {
+        $env:AIRPORTTYCOON_CAPTURE_DRAG_FLIGHT = $DragFlight
+    }
+    if (-not [string]::IsNullOrWhiteSpace($DragSlot)) {
+        $env:AIRPORTTYCOON_CAPTURE_DRAG_SLOT = $DragSlot
+    }
+    if ($RotationShift) {
+        $env:AIRPORTTYCOON_CAPTURE_DRAG_ROTATION = '1'
     }
 
     & $godotBin --path '.\src\AirportTycoon.Game' --quit-after 5
@@ -70,6 +87,10 @@ finally {
     Remove-Item Env:AIRPORTTYCOON_CAPTURE_TOWER -ErrorAction SilentlyContinue
     Remove-Item Env:AIRPORTTYCOON_CAPTURE_SIM_MINUTES -ErrorAction SilentlyContinue
     Remove-Item Env:AIRPORTTYCOON_CAPTURE_EXIT -ErrorAction SilentlyContinue
+    Remove-Item Env:AIRPORTTYCOON_CAPTURE_BOARD_ZOOM -ErrorAction SilentlyContinue
     Remove-Item Env:AIRPORTTYCOON_SCENARIO_PATH -ErrorAction SilentlyContinue
+    Remove-Item Env:AIRPORTTYCOON_CAPTURE_DRAG_FLIGHT -ErrorAction SilentlyContinue
+    Remove-Item Env:AIRPORTTYCOON_CAPTURE_DRAG_SLOT -ErrorAction SilentlyContinue
+    Remove-Item Env:AIRPORTTYCOON_CAPTURE_DRAG_ROTATION -ErrorAction SilentlyContinue
     Pop-Location
 }

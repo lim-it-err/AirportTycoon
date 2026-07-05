@@ -92,6 +92,70 @@ public sealed class RunwaySlotTable
         return true;
     }
 
+    public bool TryReassignMany(IReadOnlyDictionary<string, TimeSpan> newSlotTimesByFlight, TimeSpan eventTime, out string? rejectionReason)
+    {
+        if (newSlotTimesByFlight.Count == 0)
+        {
+            rejectionReason = null;
+            return true;
+        }
+
+        foreach (var item in newSlotTimesByFlight)
+        {
+            EnsureSlotAligned(item.Value);
+            if (!_assignmentsByFlight.ContainsKey(item.Key))
+            {
+                rejectionReason = "기존 슬롯 배정이 없습니다.";
+                EmitSlotAssignmentRejected(eventTime, item.Key, item.Value, rejectionReason);
+                return false;
+            }
+        }
+
+        var duplicateSlot = newSlotTimesByFlight
+            .GroupBy(item => item.Value)
+            .FirstOrDefault(group => group.Count() > 1);
+        if (duplicateSlot is not null)
+        {
+            rejectionReason = $"여러 편이 같은 슬롯 {duplicateSlot.Key:hh\\:mm} 으로 이동하려 합니다.";
+            EmitSlotAssignmentRejected(eventTime, duplicateSlot.First().Key, duplicateSlot.Key, rejectionReason);
+            return false;
+        }
+
+        foreach (var item in newSlotTimesByFlight)
+        {
+            if (_assignmentsByTime.TryGetValue(item.Value, out var occupyingAssignment) &&
+                !newSlotTimesByFlight.ContainsKey(occupyingAssignment.FlightNumber) &&
+                !string.Equals(occupyingAssignment.FlightNumber, item.Key, StringComparison.OrdinalIgnoreCase))
+            {
+                rejectionReason = $"이미 {occupyingAssignment.FlightNumber} 편이 새 슬롯을 점유 중입니다.";
+                EmitSlotAssignmentRejected(eventTime, item.Key, item.Value, rejectionReason);
+                return false;
+            }
+        }
+
+        var replacements = new List<RunwaySlotAssignment>(newSlotTimesByFlight.Count);
+        foreach (var item in newSlotTimesByFlight)
+        {
+            var existingAssignment = _assignmentsByFlight[item.Key];
+            replacements.Add(new RunwaySlotAssignment(_runwayId, item.Key, item.Value, existingAssignment.OperationType));
+        }
+
+        foreach (var item in newSlotTimesByFlight)
+        {
+            var existingAssignment = _assignmentsByFlight[item.Key];
+            _assignmentsByTime.Remove(existingAssignment.SlotTime);
+        }
+
+        foreach (var replacement in replacements)
+        {
+            _assignmentsByTime[replacement.SlotTime] = replacement;
+            _assignmentsByFlight[replacement.FlightNumber] = replacement;
+        }
+
+        rejectionReason = null;
+        return true;
+    }
+
     public bool CanReassign(string flightNumber, TimeSpan newSlotTime, out string? rejectionReason)
     {
         EnsureSlotAligned(newSlotTime);

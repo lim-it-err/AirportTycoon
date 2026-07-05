@@ -21,8 +21,8 @@ public sealed class ScenarioValidationTests
 
         simulation.Run(SimulationSpeed.SixteenX);
 
-        Assert.Equal(20, scenario.Rotations.Count);
-        Assert.InRange(sink.Records.Count, 350, 365);
+        Assert.Equal(29, scenario.Rotations.Count);
+        Assert.InRange(sink.Records.Count, 500, 550);
         Assert.Contains(sink.Records, record => record.Type == "SimulationFinished");
         Assert.Contains(sink.Records, record => record.Type == "DelayInjected");
         Assert.Contains(sink.Records, record => record.Type == "TurnAroundWarning");

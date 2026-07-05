@@ -55,7 +55,8 @@ public sealed class ReplayJsonStore : IReplayCommandSink
                 string.IsNullOrWhiteSpace(command.Speed) ? null : Enum.Parse<SimulationSpeed>(command.Speed, ignoreCase: true),
                 command.StandId,
                 command.RotationId,
-                command.DeltaMinutes)),
+                command.DeltaMinutes,
+                command.UseDeepCascade)),
             dto.Metadata is null
                 ? null
                 : new ReplaySessionMetadata(
@@ -87,6 +88,7 @@ public sealed class ReplayJsonStore : IReplayCommandSink
                 StandId = command.StandId,
                 RotationId = command.RotationId,
                 DeltaMinutes = command.DeltaMinutes,
+                UseDeepCascade = command.UseDeepCascade,
             }).ToList(),
         };
 
@@ -143,5 +145,7 @@ public sealed class ReplayJsonStore : IReplayCommandSink
         public string? RotationId { get; set; }
 
         public int? DeltaMinutes { get; set; }
+
+        public bool UseDeepCascade { get; set; }
     }
 }

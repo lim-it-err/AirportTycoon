@@ -72,6 +72,11 @@ public sealed class GameSimulationSession : IDisposable
         return _simulation.GetBoardSnapshot();
     }
 
+    public DaySummary BuildDaySummary()
+    {
+        return new DaySummaryAggregator().AggregateFile(_simLogPath);
+    }
+
     public void AdvanceFrame(double deltaSeconds)
     {
         if (deltaSeconds < 0)
@@ -144,22 +149,22 @@ public sealed class GameSimulationSession : IDisposable
 
     public ReassignPreview PreviewReassign(string flightNumber, TimeSpan slotTime)
     {
-        return _simulation.PreviewReassign(flightNumber, slotTime);
+        return _simulation.PreviewReassignDeep(flightNumber, slotTime);
     }
 
     public ReassignResult ApplyReassign(string flightNumber, TimeSpan slotTime)
     {
-        return _simulation.ReassignSlot(flightNumber, slotTime);
+        return _simulation.ReassignSlotDeep(flightNumber, slotTime);
     }
 
     public ReassignPreview PreviewShiftRotation(string rotationId, int deltaMinutes)
     {
-        return _simulation.PreviewShiftRotation(rotationId, deltaMinutes);
+        return _simulation.PreviewShiftRotationDeep(rotationId, deltaMinutes);
     }
 
     public ReassignResult ApplyShiftRotation(string rotationId, int deltaMinutes)
     {
-        return _simulation.ShiftRotation(rotationId, deltaMinutes);
+        return _simulation.ShiftRotationDeep(rotationId, deltaMinutes);
     }
 
     public ReassignResult ApplyShiftRotationToArrivalSlot(string flightNumber, TimeSpan arrivalSlotTime)
@@ -170,7 +175,7 @@ public sealed class GameSimulationSession : IDisposable
             string.Equals(flight.RotationId, selectedFlight.RotationId, StringComparison.OrdinalIgnoreCase) &&
             flight.OperationType == RunwayOperationType.Arrival);
         var deltaMinutes = (int)(arrivalSlotTime - currentArrival.SlotTime).TotalMinutes;
-        return _simulation.ShiftRotation(selectedFlight.RotationId, deltaMinutes);
+        return _simulation.ShiftRotationDeep(selectedFlight.RotationId, deltaMinutes);
     }
 
     public StandReassignResult ApplyStandReassign(string flightNumber, string standId)
@@ -183,7 +188,7 @@ public sealed class GameSimulationSession : IDisposable
         var previews = new List<BoardSlotPreview>();
         for (var slot = _scenario.StartTime; slot <= _scenario.EndTime; slot += TimeSpan.FromMinutes(5))
         {
-            var preview = _simulation.PreviewReassign(flightNumber, slot);
+            var preview = _simulation.PreviewReassignDeep(flightNumber, slot);
             previews.Add(new BoardSlotPreview(slot, preview.CanApply, preview.RejectionReason, preview.AffectedFlights));
         }
 
@@ -201,7 +206,7 @@ public sealed class GameSimulationSession : IDisposable
         for (var slot = _scenario.StartTime; slot <= _scenario.EndTime; slot += TimeSpan.FromMinutes(5))
         {
             var deltaMinutes = (int)(slot - currentArrival.SlotTime).TotalMinutes;
-            var preview = _simulation.PreviewShiftRotation(selectedFlight.RotationId, deltaMinutes);
+            var preview = _simulation.PreviewShiftRotationDeep(selectedFlight.RotationId, deltaMinutes);
             previews.Add(new BoardSlotPreview(slot, preview.CanApply, preview.RejectionReason, preview.AffectedFlights));
         }
 
