@@ -8,6 +8,8 @@ param(
     [string]$ScenarioPath = "",
     [string]$DragFlight = "",
     [string]$DragSlot = "",
+    [int]$DelaySeconds = 0,
+    [switch]$ClearDragBeforeCapture,
     [switch]$RotationShift
 )
 
@@ -69,8 +71,15 @@ try {
     if ($RotationShift) {
         $env:AIRPORTTYCOON_CAPTURE_DRAG_ROTATION = '1'
     }
+    if ($DelaySeconds -gt 0) {
+        $env:AIRPORTTYCOON_CAPTURE_DELAY_SECONDS = $DelaySeconds
+    }
+    if ($ClearDragBeforeCapture) {
+        $env:AIRPORTTYCOON_CAPTURE_CLEAR_DRAG = '1'
+    }
 
-    & $godotBin --path '.\src\AirportTycoon.Game' --quit-after 5
+    $quitAfterSeconds = [Math]::Max(5, $DelaySeconds + 5)
+    & $godotBin --path '.\src\AirportTycoon.Game' --quit-after $quitAfterSeconds
     if ($LASTEXITCODE -ne 0) {
         throw "Board capture run failed (exit code: $LASTEXITCODE)"
     }
@@ -92,5 +101,7 @@ finally {
     Remove-Item Env:AIRPORTTYCOON_CAPTURE_DRAG_FLIGHT -ErrorAction SilentlyContinue
     Remove-Item Env:AIRPORTTYCOON_CAPTURE_DRAG_SLOT -ErrorAction SilentlyContinue
     Remove-Item Env:AIRPORTTYCOON_CAPTURE_DRAG_ROTATION -ErrorAction SilentlyContinue
+    Remove-Item Env:AIRPORTTYCOON_CAPTURE_DELAY_SECONDS -ErrorAction SilentlyContinue
+    Remove-Item Env:AIRPORTTYCOON_CAPTURE_CLEAR_DRAG -ErrorAction SilentlyContinue
     Pop-Location
 }
