@@ -18,6 +18,8 @@ public partial class Main : Control
     private Label _curfewLabel = null!;
     private Label _viewLabel = null!;
     private Label _versionLabel = null!;
+    private Label _diagnosticMetricsLabel = null!;
+    private Label _diagnosticLogLabel = null!;
     private VBoxContainer _toastContainer = null!;
     private Button _pauseButton = null!;
     private Button _oneXButton = null!;
@@ -96,6 +98,10 @@ public partial class Main : Control
     private bool _showChainLayer;
     private ActiveView _activeView = ActiveView.Board;
     private string _runtimeVersion = string.Empty;
+    private bool _diagnosticsEnabled;
+    private double _lastRefreshDurationMilliseconds;
+    private readonly Queue<string> _diagnosticLines = new();
+    private string? _lastDiagnosticMessage;
     private string? _activeDiversionRequestId;
     private string? _activeDiversionToastKey;
     private bool _crashHandlersRegistered;
@@ -118,6 +124,8 @@ public partial class Main : Control
         _curfewLabel = GetNode<Label>("HudMargin/HudVBox/TopBar/CurfewLabel");
         _viewLabel = GetNode<Label>("HudMargin/HudVBox/TopBar/ViewLabel");
         _versionLabel = GetNode<Label>("VersionLabel");
+        _diagnosticMetricsLabel = GetNode<Label>("DiagnosticMetricsLabel");
+        _diagnosticLogLabel = GetNode<Label>("DiagnosticLogLabel");
         _toastContainer = GetNode<VBoxContainer>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/ViewStack/ToastOverlay/ToastContainer");
         _pauseButton = GetNode<Button>("HudMargin/HudVBox/TopBar/SpeedButtons/PauseButton");
         _oneXButton = GetNode<Button>("HudMargin/HudVBox/TopBar/SpeedButtons/OneXButton");
@@ -155,6 +163,11 @@ public partial class Main : Control
 
         _runtimeVersion = VersionFileReader.ReadVersion(_projectRoot);
         _versionLabel.Text = $"v{_runtimeVersion}";
+        _diagnosticsEnabled =
+            _runtimeVersion.Contains("-dev", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_DIAGNOSTICS"), "1", StringComparison.OrdinalIgnoreCase);
+        _diagnosticMetricsLabel.Visible = _diagnosticsEnabled;
+        _diagnosticLogLabel.Visible = _diagnosticsEnabled;
         var window = GetWindow();
         window.Title = $"Airport Tycoon v{_runtimeVersion}";
         GD.Print(window.Title);
@@ -188,6 +201,7 @@ public partial class Main : Control
         _slotBoard.RotationShiftDragReleased += CommitRotationShiftIfPossible;
         _slotBoard.LockedBlockDragAttempted += ShowLockedStandHint;
         _slotBoard.HorizontalPanRequested += PanBoardHorizontally;
+        _slotBoard.DiagnosticEvent += RecordBoardDiagnosticEvent;
         _towerView.FlightSelected += SelectFlight;
         _recoveryQueuePanel.ConfirmRequested += ConfirmRecoveryQueue;
         _recoveryQueuePanel.PriorityRequested += GrantPriorityDeparture;
@@ -1037,6 +1051,7 @@ public partial class Main : Control
         _slotPreviews = Array.Empty<BoardSlotPreview>();
         _standPreviews = _session.BuildStandPreviewMap(flightNumber);
         _selectedFlightNumber = flightNumber;
+        AddDiagnosticLine($"drag start {flightNumber} ({FindCurrentStandId(flightNumber) ?? "stand ?"})");
         RefreshViewsAndDetails();
     }
 
@@ -1077,7 +1092,7 @@ public partial class Main : Control
             _dragRejectionReason = preview?.RejectionReason;
         }
 
-        RefreshViewsAndDetails();
+        RefreshBoardDragStateOnly();
     }
 
     private void UpdateStandDragPreview(string? standId, Vector2 _)
@@ -1090,9 +1105,18 @@ public partial class Main : Control
         {
             var preview = _standPreviews.FirstOrDefault(item => string.Equals(item.StandId, _dragStandId, StringComparison.OrdinalIgnoreCase));
             _dragRejectionReason = preview?.RejectionReason;
+            AddDiagnosticLine(preview is null
+                ? $"stand preview {_dragStandId} -> 거부: preview 없음"
+                : preview.CanApply
+                    ? $"stand preview {_dragStandId} -> 가능 (+{preview.PenaltyMinutes}m)"
+                    : $"stand preview {_dragStandId} -> 거부: {preview.RejectionReason ?? "이유 없음"}");
+        }
+        else
+        {
+            AddDiagnosticLine("stand preview 없음 -> 거부: 대상 행 판정 실패");
         }
 
-        RefreshViewsAndDetails();
+        RefreshBoardDragStateOnly();
     }
 
     private void CommitDragIfPossible(TimeSpan? slotTime)
@@ -1161,10 +1185,11 @@ public partial class Main : Control
         RefreshViewsAndDetails();
     }
 
-    private void CommitStandDragIfPossible(string? standId)
+    private void CommitStandDragIfPossible(string? standId, Vector2 position)
     {
         if (_session is null || string.IsNullOrWhiteSpace(_dragFlightNumber) || string.IsNullOrWhiteSpace(standId))
         {
+            AddDiagnosticLine($"drop 무시: 대상 행 판정 실패({FormatVector(position)})");
             ClearDragState();
             RefreshViewsAndDetails();
             return;
@@ -1173,7 +1198,9 @@ public partial class Main : Control
         var preview = _standPreviews.FirstOrDefault(item => string.Equals(item.StandId, standId, StringComparison.OrdinalIgnoreCase));
         if (preview is null || !preview.CanApply)
         {
-            PushUiToast(preview?.RejectionReason ?? "이 스탠드에는 배치할 수 없습니다.", isError: true);
+            var rejectionReason = preview?.RejectionReason ?? "이 스탠드에는 배치할 수 없습니다.";
+            AddDiagnosticLine($"drop 거부: {standId} -> {rejectionReason}");
+            PushUiToast(rejectionReason, isError: true);
             ClearDragState();
             RefreshViewsAndDetails();
             return;
@@ -1183,11 +1210,14 @@ public partial class Main : Control
         if (result.Applied)
         {
             var suffix = result.PenaltyMinutes > 0 ? $" (+{result.PenaltyMinutes}m)" : string.Empty;
+            AddDiagnosticLine($"drop 적용: {_dragFlightNumber} -> {standId}{suffix}");
             PushUiToast($"스탠드 재배정 완료: {_dragFlightNumber} → {standId}{suffix}", isError: false);
         }
         else
         {
-            PushUiToast(result.RejectionReason ?? "스탠드 재배정이 거부되었습니다.", isError: true);
+            var rejectionReason = result.RejectionReason ?? "스탠드 재배정이 거부되었습니다.";
+            AddDiagnosticLine($"drop 거부: {standId} -> {rejectionReason}");
+            PushUiToast(rejectionReason, isError: true);
         }
 
         _selectedFlightNumber = _dragFlightNumber;
@@ -1202,22 +1232,41 @@ public partial class Main : Control
             return;
         }
 
-        _boardSnapshot = _session.GetBoardSnapshot();
-        if (string.IsNullOrWhiteSpace(_selectedFlightNumber) ||
-            !_boardSnapshot.Flights.Any(flight => string.Equals(flight.FlightNumber, _selectedFlightNumber, StringComparison.OrdinalIgnoreCase)))
+        var startedAt = Time.GetTicksUsec();
+        try
         {
-            _selectedFlightNumber = _boardSnapshot.Flights
-                .OrderBy(flight => flight.SlotTime)
-                .FirstOrDefault()
-                ?.FlightNumber;
+            _boardSnapshot = _session.GetBoardSnapshot();
+            if (string.IsNullOrWhiteSpace(_selectedFlightNumber) ||
+                !_boardSnapshot.Flights.Any(flight => string.Equals(flight.FlightNumber, _selectedFlightNumber, StringComparison.OrdinalIgnoreCase)))
+            {
+                _selectedFlightNumber = _boardSnapshot.Flights
+                    .OrderBy(flight => flight.SlotTime)
+                    .FirstOrDefault()
+                    ?.FlightNumber;
+            }
+
+            _slotBoard.SetBoardState(_boardSnapshot, _selectedFlightNumber, _dragFlightNumber, _dragSlotTime, _dragStandId, _dragRejectionReason, _slotPreviews, _standPreviews);
+            _towerView.SetTowerState(_towerLayout, _towerTracker?.BuildViewState(), _boardSnapshot, _selectedFlightNumber);
+            _recoveryQueuePanel.SetQueue(_session.BuildRecoveryQueue());
+            RefreshDiversionPanel();
+            RefreshBoardZoomButtons();
+            RefreshDetailPanel();
+        }
+        finally
+        {
+            _lastRefreshDurationMilliseconds = (Time.GetTicksUsec() - startedAt) / 1000.0d;
+        }
+    }
+
+    private void RefreshBoardDragStateOnly()
+    {
+        if (_boardSnapshot is null)
+        {
+            RefreshViewsAndDetails();
+            return;
         }
 
         _slotBoard.SetBoardState(_boardSnapshot, _selectedFlightNumber, _dragFlightNumber, _dragSlotTime, _dragStandId, _dragRejectionReason, _slotPreviews, _standPreviews);
-        _towerView.SetTowerState(_towerLayout, _towerTracker?.BuildViewState(), _boardSnapshot, _selectedFlightNumber);
-        _recoveryQueuePanel.SetQueue(_session.BuildRecoveryQueue());
-        RefreshDiversionPanel();
-        RefreshBoardZoomButtons();
-        RefreshDetailPanel();
     }
 
     private void RefreshDiversionPanel()
@@ -1758,6 +1807,7 @@ public partial class Main : Control
         _sixteenXButton.SetPressedNoSignal(!_session.IsPaused && _session.CurrentSpeed == SimulationSpeed.SixteenX);
         _metricsLabel.Text = BuildMetricsText();
         _fleetStatusLabel.Text = BuildFleetStatusText();
+        RefreshDiagnosticsOverlay();
     }
 
     private string BuildMetricsText()
@@ -1787,6 +1837,60 @@ public partial class Main : Control
         }
 
         return $"🚌 {_boardSnapshot.BusFleet.ActiveBuses}/{_boardSnapshot.BusFleet.FleetCount} 운행중 · 대기 큐 {_boardSnapshot.BusFleet.QueuedTrips}편";
+    }
+
+    private void RecordBoardDiagnosticEvent(string message)
+    {
+        AddDiagnosticLine(message);
+    }
+
+    private void AddDiagnosticLine(string message)
+    {
+        if (!_diagnosticsEnabled || string.IsNullOrWhiteSpace(message))
+        {
+            return;
+        }
+
+        if (string.Equals(_lastDiagnosticMessage, message, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _lastDiagnosticMessage = message;
+        var timeText = _session?.CurrentTime.ToString(@"hh\:mm\:ss") ?? "--:--:--";
+        _diagnosticLines.Enqueue($"{timeText} {message}");
+        while (_diagnosticLines.Count > 3)
+        {
+            _diagnosticLines.Dequeue();
+        }
+
+        RefreshDiagnosticsOverlay();
+    }
+
+    private void RefreshDiagnosticsOverlay()
+    {
+        if (!_diagnosticsEnabled)
+        {
+            return;
+        }
+
+        _diagnosticMetricsLabel.Text =
+            $"draw {_slotBoard.LastDrawDurationMilliseconds:F1}ms · refresh {_lastRefreshDurationMilliseconds:F1}ms · fps {Engine.GetFramesPerSecond():F0}";
+        _diagnosticLogLabel.Text = _diagnosticLines.Count == 0
+            ? "진단 로그 대기"
+            : string.Join("\n", _diagnosticLines);
+    }
+
+    private string? FindCurrentStandId(string flightNumber)
+    {
+        return _boardSnapshot?.Flights
+            .FirstOrDefault(flight => string.Equals(flight.FlightNumber, flightNumber, StringComparison.OrdinalIgnoreCase))
+            ?.CurrentStandId;
+    }
+
+    private static string FormatVector(Vector2 position)
+    {
+        return $"x={position.X:F0},y={position.Y:F0}";
     }
 
     private void ClearDragState(bool clearTooltip = true)

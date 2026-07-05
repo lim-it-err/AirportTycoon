@@ -60,12 +60,13 @@ public partial class SlotBoardControl : Control
     public event Action<TimeSpan?>? DragReleased;
     public event Action<string>? StandDragStarted;
     public event Action<string?, Vector2>? StandDragMoved;
-    public event Action<string?>? StandDragReleased;
+    public event Action<string?, Vector2>? StandDragReleased;
     public event Action<string>? RotationShiftDragStarted;
     public event Action<TimeSpan?, Vector2>? RotationShiftDragMoved;
     public event Action<TimeSpan?>? RotationShiftDragReleased;
     public event Action<string>? LockedBlockDragAttempted;
     public event Action<float>? HorizontalPanRequested;
+    public event Action<string>? DiagnosticEvent;
 
     public double LastDrawDurationMilliseconds { get; private set; }
 
@@ -185,6 +186,7 @@ public partial class SlotBoardControl : Control
                 ReleasePointerState();
                 return;
             case InputEventMouseButton mouseButton when mouseButton.ButtonIndex == MouseButton.Left && mouseButton.Pressed:
+                DiagnosticEvent?.Invoke($"input gui left down {FormatPosition(mouseButton.Position)}");
                 UpdateBlockTooltip(mouseButton.Position);
                 if (HandleMousePressed(mouseButton.Position))
                 {
@@ -201,6 +203,7 @@ public partial class SlotBoardControl : Control
 
                 break;
             case InputEventMouseButton mouseButton when mouseButton.ButtonIndex == MouseButton.Left && !mouseButton.Pressed:
+                DiagnosticEvent?.Invoke($"input gui left up {FormatPosition(mouseButton.Position)}");
                 UpdateBlockTooltip(mouseButton.Position);
                 if (HandleMouseReleased(mouseButton.Position))
                 {
@@ -213,6 +216,11 @@ public partial class SlotBoardControl : Control
 
     public override void _Input(InputEvent @event)
     {
+        if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Left } mouseButton)
+        {
+            DiagnosticEvent?.Invoke($"input raw left {(mouseButton.Pressed ? "down" : "up")} {FormatPosition(mouseButton.Position)}");
+        }
+
         if (@event is InputEventMouseMotion motion &&
             HasPointerState &&
             (motion.ButtonMask & MouseButtonMask.Left) == 0)
@@ -280,6 +288,7 @@ public partial class SlotBoardControl : Control
         var hit = FindBlock(position);
         if (hit is null)
         {
+            DiagnosticEvent?.Invoke($"hit null {FormatPosition(position)}");
             ReleasePointerState();
             _isBoardPanning = true;
             _pressPosition = position;
@@ -291,6 +300,7 @@ public partial class SlotBoardControl : Control
         _pressedFlightLocked = hit.IsLocked;
         _pressedDragKind = hit.Kind;
         _pressPosition = position;
+        DiagnosticEvent?.Invoke($"hit {hit.FlightNumber} {hit.Kind} {FormatPosition(position)}");
         FlightSelected?.Invoke(hit.FlightNumber);
         return true;
     }
@@ -335,6 +345,7 @@ public partial class SlotBoardControl : Control
             _isDragging = true;
             if (_pressedDragKind == DragKind.Slot)
             {
+                DiagnosticEvent?.Invoke($"drag start slot {_pressedFlightNumber}");
                 DragStarted?.Invoke(_pressedFlightNumber);
             }
             else if (_pressedDragKind == DragKind.Stand)
@@ -343,15 +354,18 @@ public partial class SlotBoardControl : Control
                 if (Math.Abs(delta.X) >= Math.Abs(delta.Y))
                 {
                     _pressedDragKind = DragKind.RotationShift;
+                    DiagnosticEvent?.Invoke($"drag start rotation {_pressedFlightNumber}");
                     RotationShiftDragStarted?.Invoke(_pressedFlightNumber);
                 }
                 else
                 {
+                    DiagnosticEvent?.Invoke($"drag start stand {_pressedFlightNumber}");
                     StandDragStarted?.Invoke(_pressedFlightNumber);
                 }
             }
             else if (_pressedDragKind == DragKind.WaitingTray)
             {
+                DiagnosticEvent?.Invoke($"drag start waiting {_pressedFlightNumber}");
                 StandDragStarted?.Invoke(_pressedFlightNumber);
             }
         }
@@ -387,7 +401,7 @@ public partial class SlotBoardControl : Control
             }
             else if (_pressedDragKind is DragKind.Stand or DragKind.WaitingTray)
             {
-                StandDragReleased?.Invoke(GetStandAtPosition(position));
+                StandDragReleased?.Invoke(GetStandAtPosition(position), position);
             }
         }
 
@@ -1133,6 +1147,11 @@ public partial class SlotBoardControl : Control
     private static string AbbreviateFlightNumber(string flightNumber)
     {
         return flightNumber.Length <= 4 ? flightNumber : flightNumber[..4];
+    }
+
+    private static string FormatPosition(Vector2 position)
+    {
+        return $"x={position.X:F0},y={position.Y:F0}";
     }
 
     private static float GetTextBaselineY(Rect2 rect, int fontSize)
