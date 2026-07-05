@@ -20,9 +20,9 @@
 
 ## Need Review
 
-- `TKT-022` `P1` `M4` `검증 완료 — CapacityForecast/RunwayClosed/GroundStop/RecoveryWave` 활주로 용량 변동·폐쇄·그라운드 스톱 코어
-
 ## Finished
+
+- `TKT-022` `P1` `M4` `리뷰 r1 통과` 활주로 용량 변동·폐쇄·그라운드 스톱 코어
 
 - `TKT-021` `P2` `M3` `리뷰 r1 통과 — M3 마감` LCC 만회 운항
 
