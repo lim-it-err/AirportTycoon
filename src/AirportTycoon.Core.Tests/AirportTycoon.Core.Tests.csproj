@@ -21,6 +21,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\AirportTycoon.Core\AirportTycoon.Core.csproj" />
+    <ProjectReference Include="..\AirportTycoon.GameRuntime\AirportTycoon.GameRuntime.csproj" />
+    <ProjectReference Include="..\AirportTycoon.Interop\AirportTycoon.Interop.csproj" />
     <ProjectReference Include="..\..\tools\ReplayRunner\ReplayRunner.csproj" />
   </ItemGroup>
 </Project>

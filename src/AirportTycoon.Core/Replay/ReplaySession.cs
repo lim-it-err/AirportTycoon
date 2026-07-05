@@ -4,7 +4,7 @@ namespace AirportTycoon.Core.Replay;
 
 public sealed class ReplaySession
 {
-    public ReplaySession(int seed, string scenarioPath, SimulationSpeed speed, IEnumerable<ReplayCommand> commands)
+    public ReplaySession(int seed, string scenarioPath, SimulationSpeed speed, IEnumerable<ReplayCommand> commands, ReplaySessionMetadata? metadata = null)
     {
         if (string.IsNullOrWhiteSpace(scenarioPath))
         {
@@ -15,6 +15,7 @@ public sealed class ReplaySession
         ScenarioPath = scenarioPath;
         Speed = speed;
         Commands = (commands ?? throw new ArgumentNullException(nameof(commands))).ToArray();
+        Metadata = metadata;
     }
 
     public int Seed { get; }
@@ -24,4 +25,6 @@ public sealed class ReplaySession
     public SimulationSpeed Speed { get; }
 
     public IReadOnlyList<ReplayCommand> Commands { get; }
+
+    public ReplaySessionMetadata? Metadata { get; }
 }

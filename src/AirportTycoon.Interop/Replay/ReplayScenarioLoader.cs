@@ -1,7 +1,7 @@
 using System.Text.Json;
 using AirportTycoon.Core.Simulation;
 
-namespace ReplayRunner;
+namespace AirportTycoon.Core.Replay;
 
 public static class ReplayScenarioLoader
 {

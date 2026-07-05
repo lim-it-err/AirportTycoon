@@ -1,4 +1,5 @@
 using AirportTycoon.Core.Logging;
+using AirportTycoon.Core.Replay;
 using AirportTycoon.Core.Simulation;
 using ReplayRunner;
 using Xunit;

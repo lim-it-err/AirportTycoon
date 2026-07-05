@@ -1,25 +1,50 @@
+using AirportTycoon.Core.Simulation;
+
 namespace AirportTycoon.Core.Replay;
 
 public sealed class ReplayCommand
 {
-    public ReplayCommand(TimeSpan time, ReplayCommandType commandType, string flightNumber, TimeSpan? newSlotTime)
+    public ReplayCommand(TimeSpan time, ReplayCommandType commandType, string? flightNumber = null, TimeSpan? newSlotTime = null, SimulationSpeed? speed = null)
     {
-        if (string.IsNullOrWhiteSpace(flightNumber))
+        switch (commandType)
         {
-            throw new ArgumentException("항공편 번호는 비어 있을 수 없습니다.", nameof(flightNumber));
+            case ReplayCommandType.ReassignSlot:
+                if (string.IsNullOrWhiteSpace(flightNumber))
+                {
+                    throw new ArgumentException("재배정 명령에는 항공편 번호가 필요합니다.", nameof(flightNumber));
+                }
+
+                if (!newSlotTime.HasValue)
+                {
+                    throw new ArgumentException("재배정 명령에는 새 슬롯 시각이 필요합니다.", nameof(newSlotTime));
+                }
+
+                break;
+            case ReplayCommandType.SetSpeed:
+                if (!speed.HasValue)
+                {
+                    throw new ArgumentException("배속 변경 명령에는 대상 배속이 필요합니다.", nameof(speed));
+                }
+
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(commandType), commandType, "지원하지 않는 리플레이 명령입니다.");
         }
 
         Time = time;
         CommandType = commandType;
         FlightNumber = flightNumber;
         NewSlotTime = newSlotTime;
+        Speed = speed;
     }
 
     public TimeSpan Time { get; }
 
     public ReplayCommandType CommandType { get; }
 
-    public string FlightNumber { get; }
+    public string? FlightNumber { get; }
 
     public TimeSpan? NewSlotTime { get; }
+
+    public SimulationSpeed? Speed { get; }
 }

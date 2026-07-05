@@ -1,0 +1,274 @@
+using AirportTycoon.Core.Logging;
+using AirportTycoon.Core.Replay;
+using AirportTycoon.Core.Simulation;
+
+namespace AirportTycoon.Game.Runtime;
+
+public sealed class GameSimulationSession : IDisposable
+{
+    private readonly string _simLogPath;
+    private readonly string _replayPath;
+    private readonly InMemorySimEventSink _memorySink;
+    private readonly CompositeSimEventSink _sink;
+    private readonly ReplayJsonStore _replayStore;
+    private readonly M0Simulation _simulation;
+    private readonly AirportScenario _scenario;
+    private double _pendingRealSeconds;
+    private int _deliveredEventCount;
+    private SimulationSpeed _resumeSpeed;
+
+    public GameSimulationSession(GameSimulationSessionOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        _simLogPath = options.SimLogPath;
+        _replayPath = options.ReplayPath;
+        _scenario = ReplayScenarioLoader.Load(options.ScenarioPath);
+        _memorySink = new InMemorySimEventSink();
+        var fileSink = new JsonLinesSimEventSink(_simLogPath);
+        _sink = new CompositeSimEventSink(fileSink, _memorySink);
+        _replayStore = new ReplayJsonStore(
+            _replayPath,
+            options.Seed,
+            options.ScenarioPath,
+            options.InitialSpeed,
+            new ReplaySessionMetadata(options.Version, options.ScenePath));
+        _simulation = new M0Simulation(
+            new ManualSimClock(_scenario.StartTime),
+            new SeededRng(options.Seed),
+            _scenario,
+            _sink,
+            _replayStore);
+        _resumeSpeed = options.InitialSpeed;
+        CurrentSpeed = options.InitialSpeed;
+
+        EmitGameLifecycleEvents(options);
+        _simulation.StartSession(options.InitialSpeed);
+    }
+
+    public string SimLogPath => _simLogPath;
+
+    public string ReplayPath => _replayPath;
+
+    public TimeSpan CurrentTime => _simulation.CurrentTime;
+
+    public TimeSpan EndTime => _scenario.EndTime;
+
+    public SimulationSpeed CurrentSpeed { get; private set; }
+
+    public bool IsPaused { get; private set; }
+
+    public bool IsComplete => _simulation.IsSessionComplete;
+
+    public BoardSnapshot GetBoardSnapshot()
+    {
+        return _simulation.GetBoardSnapshot();
+    }
+
+    public void AdvanceFrame(double deltaSeconds)
+    {
+        if (deltaSeconds < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(deltaSeconds), "프레임 시간은 음수일 수 없습니다.");
+        }
+
+        if (IsPaused || IsComplete)
+        {
+            return;
+        }
+
+        _pendingRealSeconds += deltaSeconds;
+        while (_pendingRealSeconds >= 1.0d && !IsComplete)
+        {
+            _simulation.AdvanceOneTick(CurrentSpeed);
+            _pendingRealSeconds -= 1.0d;
+        }
+    }
+
+    public void SetSpeed(SimulationSpeed speed)
+    {
+        if (!IsPaused && CurrentSpeed == speed)
+        {
+            return;
+        }
+
+        CurrentSpeed = speed;
+        _resumeSpeed = speed;
+        IsPaused = false;
+        _replayStore.Record(new ReplayCommand(_simulation.CurrentTime, ReplayCommandType.SetSpeed, speed: speed));
+    }
+
+    public void TogglePause()
+    {
+        if (IsPaused)
+        {
+            IsPaused = false;
+            CurrentSpeed = _resumeSpeed;
+            return;
+        }
+
+        IsPaused = true;
+        _resumeSpeed = CurrentSpeed;
+    }
+
+    public IReadOnlyList<SimEventRecord> DrainNewRecords()
+    {
+        if (_deliveredEventCount >= _memorySink.Records.Count)
+        {
+            return Array.Empty<SimEventRecord>();
+        }
+
+        var records = _memorySink.Records.Skip(_deliveredEventCount).ToArray();
+        _deliveredEventCount = _memorySink.Records.Count;
+        return records;
+    }
+
+    public ReassignPreview PreviewReassign(string flightNumber, TimeSpan slotTime)
+    {
+        return _simulation.PreviewReassign(flightNumber, slotTime);
+    }
+
+    public ReassignResult ApplyReassign(string flightNumber, TimeSpan slotTime)
+    {
+        return _simulation.ReassignSlot(flightNumber, slotTime);
+    }
+
+    public IReadOnlyList<BoardSlotPreview> BuildSlotPreviewMap(string flightNumber)
+    {
+        var previews = new List<BoardSlotPreview>();
+        for (var slot = _scenario.StartTime; slot <= _scenario.EndTime; slot += TimeSpan.FromMinutes(5))
+        {
+            var preview = _simulation.PreviewReassign(flightNumber, slot);
+            previews.Add(new BoardSlotPreview(slot, preview.CanApply, preview.RejectionReason, preview.AffectedFlights));
+        }
+
+        return previews;
+    }
+
+    public void Dispose()
+    {
+        _sink.Dispose();
+    }
+
+    public static GameSimulationSessionOptions CreateDefaultOptions(string projectRoot, string scenePath, string version)
+    {
+        if (string.IsNullOrWhiteSpace(projectRoot))
+        {
+            throw new ArgumentException("프로젝트 루트는 비어 있을 수 없습니다.", nameof(projectRoot));
+        }
+
+        var sessionId = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss");
+        var logsRoot = Path.Combine(projectRoot, "logs");
+        var sessionDirectory = SessionLogPaths.CreateSessionDirectory(logsRoot, sessionId);
+        var scenarioPath = ResolveScenarioPath(projectRoot);
+
+        return new GameSimulationSessionOptions(
+            scenarioPath,
+            Path.Combine(sessionDirectory, "sim.jsonl"),
+            Path.Combine(sessionDirectory, "replay.json"),
+            scenePath,
+            version,
+            seed: 20260705,
+            initialSpeed: SimulationSpeed.OneX);
+    }
+
+    private static string ResolveScenarioPath(string projectRoot)
+    {
+        var gmpPath = Path.Combine(projectRoot, "data", "scenarios", "gmp-day1.json");
+        if (File.Exists(gmpPath))
+        {
+            return gmpPath;
+        }
+
+        var fallbackPath = Path.Combine(projectRoot, "data", "scenarios", "m0-basic.json");
+        if (File.Exists(fallbackPath))
+        {
+            return fallbackPath;
+        }
+
+        throw new FileNotFoundException("기본 시나리오 파일을 찾지 못했습니다.", gmpPath);
+    }
+
+    private void EmitGameLifecycleEvents(GameSimulationSessionOptions options)
+    {
+        _sink.Emit(new SimEvent(
+            _scenario.StartTime,
+            "SessionStarted",
+            new[]
+            {
+                SimEventField.FromValue("version", options.Version),
+                SimEventField.FromValue("scene", options.ScenePath),
+                SimEventField.FromValue("scenario", _scenario.ScenarioId),
+                SimEventField.FromValue("seed", options.Seed),
+            }));
+
+        _sink.Emit(new SimEvent(
+            _scenario.StartTime,
+            "GameBooted",
+            new[]
+            {
+                SimEventField.FromValue("version", options.Version),
+                SimEventField.FromValue("scene", options.ScenePath),
+            }));
+    }
+}
+
+public sealed class GameSimulationSessionOptions
+{
+    public GameSimulationSessionOptions(
+        string scenarioPath,
+        string simLogPath,
+        string replayPath,
+        string scenePath,
+        string version,
+        int seed,
+        SimulationSpeed initialSpeed)
+    {
+        if (string.IsNullOrWhiteSpace(scenarioPath))
+        {
+            throw new ArgumentException("시나리오 경로는 비어 있을 수 없습니다.", nameof(scenarioPath));
+        }
+
+        if (string.IsNullOrWhiteSpace(simLogPath))
+        {
+            throw new ArgumentException("sim 로그 경로는 비어 있을 수 없습니다.", nameof(simLogPath));
+        }
+
+        if (string.IsNullOrWhiteSpace(replayPath))
+        {
+            throw new ArgumentException("replay 경로는 비어 있을 수 없습니다.", nameof(replayPath));
+        }
+
+        if (string.IsNullOrWhiteSpace(scenePath))
+        {
+            throw new ArgumentException("씬 경로는 비어 있을 수 없습니다.", nameof(scenePath));
+        }
+
+        if (string.IsNullOrWhiteSpace(version))
+        {
+            throw new ArgumentException("버전은 비어 있을 수 없습니다.", nameof(version));
+        }
+
+        ScenarioPath = scenarioPath;
+        SimLogPath = simLogPath;
+        ReplayPath = replayPath;
+        ScenePath = scenePath;
+        Version = version;
+        Seed = seed;
+        InitialSpeed = initialSpeed;
+    }
+
+    public string ScenarioPath { get; }
+
+    public string SimLogPath { get; }
+
+    public string ReplayPath { get; }
+
+    public string ScenePath { get; }
+
+    public string Version { get; }
+
+    public int Seed { get; }
+
+    public SimulationSpeed InitialSpeed { get; }
+}

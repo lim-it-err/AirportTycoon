@@ -12,6 +12,8 @@ public sealed class M0Simulation
     private readonly IReplayCommandSink? _replayCommandSink;
     private readonly List<FlightRotationState> _rotationStates;
     private readonly RunwaySlotTable _slotTable;
+    private bool _sessionStarted;
+    private bool _sessionFinished;
 
     public M0Simulation(ISimClock clock, IRng rng, AirportScenario scenario, ISimEventSink eventSink, IReplayCommandSink? replayCommandSink = null)
     {
@@ -36,8 +38,23 @@ public sealed class M0Simulation
 
     public void Run(SimulationSpeed speed)
     {
-        var tickDuration = speed.ToTickDuration();
+        StartSession(speed);
 
+        while (!_sessionFinished)
+        {
+            AdvanceOneTick(speed);
+        }
+    }
+
+    public void StartSession(SimulationSpeed speed)
+    {
+        if (_sessionStarted)
+        {
+            return;
+        }
+
+        _sessionStarted = true;
+        var tickDuration = speed.ToTickDuration();
         EmitEvent("SimulationStarted", new[]
         {
             SimEventField.FromString("scenario", _scenario.ScenarioId),
@@ -46,20 +63,33 @@ public sealed class M0Simulation
         });
 
         ProcessCurrentTime();
+        TryFinishSession();
+    }
 
-        while (_clock.CurrentTime < _scenario.EndTime)
+    public void AdvanceOneTick(SimulationSpeed speed)
+    {
+        if (_sessionFinished)
         {
-            _clock.Advance(tickDuration);
-            ProcessCurrentTime();
+            return;
         }
 
-        EmitEvent("SimulationFinished", new[]
+        if (!_sessionStarted)
         {
-            SimEventField.FromString("scenario", _scenario.ScenarioId),
-            SimEventField.FromNumber("departedCount", _rotationStates.Count(state => state.Phase == FlightPhase.Departed)),
-            SimEventField.FromNumber("rotationCount", _rotationStates.Count),
-        });
+            StartSession(speed);
+            if (_sessionFinished)
+            {
+                return;
+            }
+        }
+
+        _clock.Advance(speed.ToTickDuration());
+        ProcessCurrentTime();
+        TryFinishSession();
     }
+
+    public bool IsSessionComplete => _sessionFinished;
+
+    public TimeSpan CurrentTime => _clock.CurrentTime;
 
     public void AdvanceBy(TimeSpan delta)
     {
@@ -116,6 +146,24 @@ public sealed class M0Simulation
         });
 
         return new ReassignResult(true, null, evaluation.AffectedFlights);
+    }
+
+    public BoardSnapshot GetBoardSnapshot()
+    {
+        var flights = new List<BoardFlightSnapshot>(_rotationStates.Count * 2);
+        foreach (var state in _rotationStates)
+        {
+            flights.Add(BuildArrivalSnapshot(state));
+            flights.Add(BuildDepartureSnapshot(state));
+        }
+
+        return new BoardSnapshot(
+            _scenario.ScenarioId,
+            _scenario.RunwayId,
+            _scenario.StartTime,
+            _scenario.EndTime,
+            _clock.CurrentTime,
+            flights.OrderBy(flight => flight.SlotTime).ThenBy(flight => flight.OperationType));
     }
 
     private static int ResolveArrivalDelayMinutes(FlightRotationPlan plan, IRng rng)
@@ -270,6 +318,22 @@ public sealed class M0Simulation
         _eventSink.Emit(new SimEvent(_clock.CurrentTime, type, fields));
     }
 
+    private void TryFinishSession()
+    {
+        if (_sessionFinished || _clock.CurrentTime < _scenario.EndTime)
+        {
+            return;
+        }
+
+        _sessionFinished = true;
+        EmitEvent("SimulationFinished", new[]
+        {
+            SimEventField.FromString("scenario", _scenario.ScenarioId),
+            SimEventField.FromNumber("departedCount", _rotationStates.Count(state => state.Phase == FlightPhase.Departed)),
+            SimEventField.FromNumber("rotationCount", _rotationStates.Count),
+        });
+    }
+
     private void EmitReassignmentRejected(string flightNumber, TimeSpan slotTime, string rejectionReason)
     {
         EmitEvent("SlotAssignmentRejected", new[]
@@ -378,6 +442,165 @@ public sealed class M0Simulation
         }
 
         return Math.Max(0, (int)(readyForDepartureTime - departureSlot.Value).TotalMinutes);
+    }
+
+    private BoardFlightSnapshot BuildArrivalSnapshot(FlightRotationState state)
+    {
+        var delayMinutes = state.CurrentArrivalDelayMinutes;
+        var visualStatus = state.Phase == FlightPhase.Scheduled
+            ? GetDelayVisualStatus(delayMinutes)
+            : BoardFlightVisualStatus.Done;
+
+        var statusText = state.Phase switch
+        {
+            FlightPhase.Scheduled when delayMinutes >= 15 => $"도착 지연 +{delayMinutes}m",
+            FlightPhase.Scheduled when delayMinutes > 0 => $"도착 지연 +{delayMinutes}m",
+            FlightPhase.Scheduled => "도착 예정",
+            _ => "도착 완료",
+        };
+
+        return new BoardFlightSnapshot(
+            state.Plan.RotationId,
+            state.Plan.AircraftId,
+            state.Plan.ArrivalFlightNumber,
+            state.Plan.DepartureFlightNumber,
+            _scenario.RunwayId,
+            RunwayOperationType.Arrival,
+            state.AssignedArrivalSlotTime,
+            state.Phase,
+            visualStatus,
+            delayMinutes,
+            state.Phase != FlightPhase.Scheduled,
+            statusText,
+            waitingReason: null,
+            expectedWaitMinutes: null);
+    }
+
+    private BoardFlightSnapshot BuildDepartureSnapshot(FlightRotationState state)
+    {
+        var departureSlot = _slotTable.GetAssignedSlot(state.Plan.DepartureFlightNumber);
+        var delayMinutes = CalculateDepartureDelayMinutes(state.ReadyForDepartureTime, departureSlot);
+        var waitingReason = GetWaitingReason(state, departureSlot);
+        var expectedWaitMinutes = GetExpectedWaitMinutes(state, departureSlot, waitingReason);
+        var visualStatus = GetDepartureVisualStatus(state, departureSlot, delayMinutes, waitingReason);
+
+        return new BoardFlightSnapshot(
+            state.Plan.RotationId,
+            state.Plan.AircraftId,
+            state.Plan.DepartureFlightNumber,
+            state.Plan.ArrivalFlightNumber,
+            _scenario.RunwayId,
+            RunwayOperationType.Departure,
+            departureSlot ?? state.Plan.DepartureSlotTime ?? state.ReadyForDepartureTime,
+            state.Phase,
+            visualStatus,
+            delayMinutes,
+            state.Phase == FlightPhase.Departed,
+            GetDepartureStatusText(state, waitingReason, delayMinutes),
+            waitingReason,
+            expectedWaitMinutes);
+    }
+
+    private static BoardFlightVisualStatus GetDelayVisualStatus(int delayMinutes)
+    {
+        return delayMinutes switch
+        {
+            >= 15 => BoardFlightVisualStatus.Danger,
+            > 0 => BoardFlightVisualStatus.Delay,
+            _ => BoardFlightVisualStatus.OnTime,
+        };
+    }
+
+    private static string? GetWaitingReason(FlightRotationState state, TimeSpan? departureSlot)
+    {
+        if (!departureSlot.HasValue)
+        {
+            return "출발 슬롯 대기";
+        }
+
+        if (state.ReadyForDepartureTime > departureSlot.Value)
+        {
+            return "턴어라운드 대기";
+        }
+
+        return null;
+    }
+
+    private int? GetExpectedWaitMinutes(FlightRotationState state, TimeSpan? departureSlot, string? waitingReason)
+    {
+        if (waitingReason is null)
+        {
+            return null;
+        }
+
+        if (!departureSlot.HasValue)
+        {
+            return null;
+        }
+
+        return Math.Max(0, (int)Math.Ceiling((state.ReadyForDepartureTime - _clock.CurrentTime).TotalMinutes));
+    }
+
+    private static BoardFlightVisualStatus GetDepartureVisualStatus(FlightRotationState state, TimeSpan? departureSlot, int delayMinutes, string? waitingReason)
+    {
+        if (state.Phase == FlightPhase.Departed)
+        {
+            return BoardFlightVisualStatus.Done;
+        }
+
+        if (waitingReason is not null && state.Phase == FlightPhase.ReadyForDeparture && !departureSlot.HasValue)
+        {
+            return BoardFlightVisualStatus.Waiting;
+        }
+
+        if (state.Phase == FlightPhase.TurnAround && delayMinutes == 0)
+        {
+            return BoardFlightVisualStatus.Active;
+        }
+
+        if (waitingReason is not null)
+        {
+            return BoardFlightVisualStatus.Waiting;
+        }
+
+        return GetDelayVisualStatus(delayMinutes);
+    }
+
+    private static string GetDepartureStatusText(FlightRotationState state, string? waitingReason, int delayMinutes)
+    {
+        if (state.Phase == FlightPhase.Departed)
+        {
+            return "출발 완료";
+        }
+
+        if (waitingReason is not null && delayMinutes > 0)
+        {
+            return $"{waitingReason} +{delayMinutes}m";
+        }
+
+        if (waitingReason is not null)
+        {
+            return waitingReason;
+        }
+
+        if (state.Phase == FlightPhase.TurnAround)
+        {
+            return "턴어라운드 진행";
+        }
+
+        if (delayMinutes >= 15)
+        {
+            return $"출발 지연 +{delayMinutes}m";
+        }
+
+        if (delayMinutes > 0)
+        {
+            return $"출발 지연 +{delayMinutes}m";
+        }
+
+        return state.Phase == FlightPhase.ReadyForDeparture
+            ? "출발 대기"
+            : "출발 예정";
     }
 
     private void TryInjectLateInboundDelay(FlightRotationState state)

@@ -1,0 +1,32 @@
+namespace AirportTycoon.Core.Simulation;
+
+public sealed class BoardSnapshot
+{
+    public BoardSnapshot(
+        string scenarioId,
+        string runwayId,
+        TimeSpan startTime,
+        TimeSpan endTime,
+        TimeSpan currentTime,
+        IEnumerable<BoardFlightSnapshot> flights)
+    {
+        ScenarioId = scenarioId ?? throw new ArgumentNullException(nameof(scenarioId));
+        RunwayId = runwayId ?? throw new ArgumentNullException(nameof(runwayId));
+        StartTime = startTime;
+        EndTime = endTime;
+        CurrentTime = currentTime;
+        Flights = (flights ?? throw new ArgumentNullException(nameof(flights))).ToArray();
+    }
+
+    public string ScenarioId { get; }
+
+    public string RunwayId { get; }
+
+    public TimeSpan StartTime { get; }
+
+    public TimeSpan EndTime { get; }
+
+    public TimeSpan CurrentTime { get; }
+
+    public IReadOnlyList<BoardFlightSnapshot> Flights { get; }
+}

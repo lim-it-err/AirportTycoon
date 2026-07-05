@@ -21,6 +21,13 @@ public sealed class ReplayExecutionService
             scenario,
             sink);
 
+        if (replay.Metadata is not null)
+        {
+            EmitGameLifecycleEvents(sink, scenario, replay);
+            RunInteractiveReplay(simulation, replay);
+            return simLogPath;
+        }
+
         var currentTime = scenario.StartTime;
         foreach (var command in replay.Commands.OrderBy(command => command.Time))
         {
@@ -30,14 +37,59 @@ public sealed class ReplayExecutionService
                 currentTime = command.Time;
             }
 
-            ApplyCommand(simulation, command);
+            ApplyCommand(simulation, command, replay.Speed);
         }
 
         simulation.Run(replay.Speed);
         return simLogPath;
     }
 
-    private static void ApplyCommand(M0Simulation simulation, ReplayCommand command)
+    private static void RunInteractiveReplay(M0Simulation simulation, ReplaySession replay)
+    {
+        var currentSpeed = replay.Speed;
+        var commands = new Queue<ReplayCommand>(replay.Commands.OrderBy(command => command.Time));
+
+        simulation.StartSession(currentSpeed);
+        while (true)
+        {
+            while (commands.Count > 0 && commands.Peek().Time <= simulation.CurrentTime)
+            {
+                currentSpeed = ApplyCommand(simulation, commands.Dequeue(), currentSpeed);
+            }
+
+            if (simulation.IsSessionComplete)
+            {
+                break;
+            }
+
+            simulation.AdvanceOneTick(currentSpeed);
+        }
+    }
+
+    private static void EmitGameLifecycleEvents(JsonLinesSimEventSink sink, AirportScenario scenario, ReplaySession replay)
+    {
+        sink.Emit(new SimEvent(
+            scenario.StartTime,
+            "SessionStarted",
+            new[]
+            {
+                SimEventField.FromValue("version", replay.Metadata?.Version ?? string.Empty),
+                SimEventField.FromValue("scene", replay.Metadata?.ScenePath ?? string.Empty),
+                SimEventField.FromValue("scenario", scenario.ScenarioId),
+                SimEventField.FromValue("seed", replay.Seed),
+            }));
+
+        sink.Emit(new SimEvent(
+            scenario.StartTime,
+            "GameBooted",
+            new[]
+            {
+                SimEventField.FromValue("version", replay.Metadata?.Version ?? string.Empty),
+                SimEventField.FromValue("scene", replay.Metadata?.ScenePath ?? string.Empty),
+            }));
+    }
+
+    private static SimulationSpeed ApplyCommand(M0Simulation simulation, ReplayCommand command, SimulationSpeed currentSpeed)
     {
         switch (command.CommandType)
         {
@@ -47,8 +99,15 @@ public sealed class ReplayExecutionService
                     throw new InvalidOperationException("ReassignSlot 명령에는 newSlotTime 이 필요합니다.");
                 }
 
-                simulation.ReassignSlot(command.FlightNumber, command.NewSlotTime.Value);
-                break;
+                simulation.ReassignSlot(command.FlightNumber!, command.NewSlotTime.Value);
+                return currentSpeed;
+            case ReplayCommandType.SetSpeed:
+                if (!command.Speed.HasValue)
+                {
+                    throw new InvalidOperationException("SetSpeed 명령에는 speed 가 필요합니다.");
+                }
+
+                return command.Speed.Value;
             default:
                 throw new ArgumentOutOfRangeException(nameof(command), command.CommandType, "지원하지 않는 리플레이 명령입니다.");
         }

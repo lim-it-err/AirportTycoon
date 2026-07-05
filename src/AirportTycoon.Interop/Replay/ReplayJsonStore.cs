@@ -2,7 +2,7 @@ using System.Text.Json;
 using AirportTycoon.Core.Replay;
 using AirportTycoon.Core.Simulation;
 
-namespace ReplayRunner;
+namespace AirportTycoon.Core.Replay;
 
 public sealed class ReplayJsonStore : IReplayCommandSink
 {
@@ -10,14 +10,16 @@ public sealed class ReplayJsonStore : IReplayCommandSink
     private readonly int _seed;
     private readonly string _scenarioPath;
     private readonly SimulationSpeed _speed;
+    private readonly ReplaySessionMetadata? _metadata;
     private readonly List<ReplayCommand> _commands = new();
 
-    public ReplayJsonStore(string replayPath, int seed, string scenarioPath, SimulationSpeed speed)
+    public ReplayJsonStore(string replayPath, int seed, string scenarioPath, SimulationSpeed speed, ReplaySessionMetadata? metadata = null)
     {
         _replayPath = replayPath ?? throw new ArgumentNullException(nameof(replayPath));
         _seed = seed;
         _scenarioPath = scenarioPath ?? throw new ArgumentNullException(nameof(scenarioPath));
         _speed = speed;
+        _metadata = metadata;
 
         var directory = Path.GetDirectoryName(replayPath);
         if (!string.IsNullOrWhiteSpace(directory))
@@ -49,7 +51,13 @@ public sealed class ReplayJsonStore : IReplayCommandSink
                 ParseTime(command.Time),
                 Enum.Parse<ReplayCommandType>(command.CommandType, ignoreCase: true),
                 command.FlightNumber,
-                string.IsNullOrWhiteSpace(command.NewSlotTime) ? null : ParseTime(command.NewSlotTime))));
+                string.IsNullOrWhiteSpace(command.NewSlotTime) ? null : ParseTime(command.NewSlotTime),
+                string.IsNullOrWhiteSpace(command.Speed) ? null : Enum.Parse<SimulationSpeed>(command.Speed, ignoreCase: true))),
+            dto.Metadata is null
+                ? null
+                : new ReplaySessionMetadata(
+                    dto.Metadata.Version,
+                    dto.Metadata.ScenePath));
     }
 
     private void Persist()
@@ -59,12 +67,20 @@ public sealed class ReplayJsonStore : IReplayCommandSink
             Seed = _seed,
             ScenarioPath = _scenarioPath,
             Speed = _speed.ToString(),
+            Metadata = _metadata is null
+                ? null
+                : new ReplaySessionMetadataDto
+                {
+                    Version = _metadata.Version,
+                    ScenePath = _metadata.ScenePath,
+                },
             Commands = _commands.Select(command => new ReplayCommandDto
             {
                 Time = FormatTime(command.Time),
                 CommandType = command.CommandType.ToString(),
                 FlightNumber = command.FlightNumber,
                 NewSlotTime = command.NewSlotTime.HasValue ? FormatTime(command.NewSlotTime.Value) : null,
+                Speed = command.Speed?.ToString(),
             }).ToList(),
         };
 
@@ -92,7 +108,16 @@ public sealed class ReplayJsonStore : IReplayCommandSink
 
         public string Speed { get; set; } = string.Empty;
 
+        public ReplaySessionMetadataDto? Metadata { get; set; }
+
         public List<ReplayCommandDto> Commands { get; set; } = new();
+    }
+
+    private sealed class ReplaySessionMetadataDto
+    {
+        public string? Version { get; set; }
+
+        public string? ScenePath { get; set; }
     }
 
     private sealed class ReplayCommandDto
@@ -101,8 +126,10 @@ public sealed class ReplayJsonStore : IReplayCommandSink
 
         public string CommandType { get; set; } = string.Empty;
 
-        public string FlightNumber { get; set; } = string.Empty;
+        public string? FlightNumber { get; set; }
 
         public string? NewSlotTime { get; set; }
+
+        public string? Speed { get; set; }
     }
 }

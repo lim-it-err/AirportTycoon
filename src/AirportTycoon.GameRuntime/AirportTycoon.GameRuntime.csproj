@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>AirportTycoon.GameRuntime</AssemblyName>
+    <RootNamespace>AirportTycoon.GameRuntime</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AirportTycoon.Core\AirportTycoon.Core.csproj" />
+    <ProjectReference Include="..\AirportTycoon.Interop\AirportTycoon.Interop.csproj" />
+  </ItemGroup>
+</Project>

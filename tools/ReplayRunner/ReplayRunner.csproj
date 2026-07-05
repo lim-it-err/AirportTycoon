@@ -10,5 +10,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\AirportTycoon.Core\AirportTycoon.Core.csproj" />
+    <ProjectReference Include="..\..\src\AirportTycoon.Interop\AirportTycoon.Interop.csproj" />
   </ItemGroup>
 </Project>

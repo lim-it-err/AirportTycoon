@@ -7,9 +7,12 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <EnableDynamicLoading>true</EnableDynamicLoading>
+    <NoWarn>$(NoWarn);NU1900</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\AirportTycoon.Core\AirportTycoon.Core.csproj" />
+    <ProjectReference Include="..\AirportTycoon.GameRuntime\AirportTycoon.GameRuntime.csproj" />
+    <ProjectReference Include="..\AirportTycoon.Interop\AirportTycoon.Interop.csproj" />
   </ItemGroup>
 </Project>
