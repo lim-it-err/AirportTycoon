@@ -9,10 +9,13 @@ public partial class SlotBoardControl : Control
     private const float LeftLabelWidth = 96.0f;
     private const float HeaderHeight = 36.0f;
     private const float RowHeight = 92.0f;
-    private const float MinuteWidth = 2.4f;
+    private const float MinuteWidth = 4.35f;
     private const float BlockHeight = 24.0f;
     private const float LanePadding = 10.0f;
     private const float DragThreshold = 5.0f;
+    private const float SlotMinutes = 5.0f;
+    private const float MinimumBlockWidth = 96.0f;
+    private const float CompactBlockWidth = 38.0f;
 
     private BoardSnapshot? _snapshot;
     private string? _selectedFlightNumber;
@@ -206,7 +209,7 @@ public partial class SlotBoardControl : Control
             var color = preview.CanApply
                 ? new Color(0.21f, 0.77f, 0.84f, 0.14f)
                 : new Color(0.88f, 0.32f, 0.32f, 0.12f);
-            DrawRect(new Rect2(x + 1.0f, HeaderHeight + 1.0f, TimeSpan.FromMinutes(5).Minutes * MinuteWidth + 11.0f, RowHeight - 2.0f), color);
+            DrawRect(new Rect2(x + 1.0f, HeaderHeight + 1.0f, SlotMinutes * MinuteWidth - 2.0f, RowHeight - 2.0f), color);
         }
 
         if (_dragSlotTime.HasValue)
@@ -302,18 +305,42 @@ public partial class SlotBoardControl : Control
                            string.Equals(_selectedFlightNumber, flight.LinkedFlightNumber, StringComparison.OrdinalIgnoreCase);
             DrawRect(rect, selected ? new Color("#D6E4F8") : new Color(0, 0, 0, 0), false, selected ? 2.0f : 0.0f);
 
-            var icon = flight.OperationType == RunwayOperationType.Arrival ? "▼" : "▲";
-            var lockSuffix = flight.IsLocked ? " 🔒" : string.Empty;
-            var label = $"{icon}{flight.FlightNumber}{lockSuffix}";
-            DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 6.0f, rect.Position.Y + 16.0f), label, HorizontalAlignment.Left, rect.Size.X - 12.0f, 11, GetFlightTextColor(flight));
+            var drawLabel = rect.Size.X >= MinimumBlockWidth;
+            var drawCompactLabel = !drawLabel && rect.Size.X >= CompactBlockWidth;
+            var badgeText = flight.DelayMinutes > 0 ? $"+{flight.DelayMinutes}m" : null;
+            var badgeRect = badgeText is null ? (Rect2?)null : BuildBadgeRect(rect, badgeText);
 
-            if (flight.DelayMinutes > 0)
+            var labelWidth = rect.Size.X - 12.0f;
+            if (badgeRect.HasValue)
             {
-                var badgeText = $"+{flight.DelayMinutes}m";
-                var badgeSize = ThemeDB.FallbackFont.GetStringSize(badgeText, HorizontalAlignment.Left, -1, 10);
-                var badgeRect = new Rect2(rect.End.X - badgeSize.X - 10.0f, rect.Position.Y + 5.0f, badgeSize.X + 6.0f, 12.0f);
-                DrawRect(badgeRect, new Color(0.0f, 0.0f, 0.0f, 0.28f));
-                DrawString(ThemeDB.FallbackFont, new Vector2(badgeRect.Position.X + 3.0f, badgeRect.Position.Y + 10.0f), badgeText, HorizontalAlignment.Left, badgeRect.Size.X, 10, GetFlightTextColor(flight));
+                labelWidth = Math.Max(0.0f, badgeRect.Value.Position.X - rect.Position.X - 10.0f);
+            }
+
+            if (drawLabel || drawCompactLabel)
+            {
+                var icon = flight.OperationType == RunwayOperationType.Arrival ? "▼" : "▲";
+                var label = drawLabel ? $"{icon}{flight.FlightNumber}" : icon;
+                DrawString(
+                    ThemeDB.FallbackFont,
+                    new Vector2(rect.Position.X + 6.0f, rect.Position.Y + 16.0f),
+                    label,
+                    HorizontalAlignment.Left,
+                    labelWidth,
+                    11,
+                    GetFlightTextColor(flight));
+            }
+
+            if (badgeRect.HasValue && !drawCompactLabel)
+            {
+                DrawRect(badgeRect.Value, new Color(0.0f, 0.0f, 0.0f, 0.28f));
+                DrawString(
+                    ThemeDB.FallbackFont,
+                    new Vector2(badgeRect.Value.Position.X + 3.0f, badgeRect.Value.Position.Y + 10.0f),
+                    badgeText!,
+                    HorizontalAlignment.Left,
+                    badgeRect.Value.Size.X,
+                    10,
+                    GetFlightTextColor(flight));
             }
         }
     }
@@ -342,11 +369,17 @@ public partial class SlotBoardControl : Control
     private Rect2 GetBlockRect(BoardFlightSnapshot flight)
     {
         var x = GetSlotX(flight.SlotTime) + 2.0f;
-        var width = 42.0f;
+        var width = Math.Max(MinimumBlockWidth, SlotMinutes * MinuteWidth + 10.0f);
         var y = flight.OperationType == RunwayOperationType.Arrival
             ? HeaderHeight + LanePadding
             : HeaderHeight + RowHeight - LanePadding - BlockHeight;
         return new Rect2(x, y, width, BlockHeight);
+    }
+
+    private static Rect2 BuildBadgeRect(Rect2 blockRect, string badgeText)
+    {
+        var badgeSize = ThemeDB.FallbackFont.GetStringSize(badgeText, HorizontalAlignment.Left, -1, 10);
+        return new Rect2(blockRect.End.X - badgeSize.X - 10.0f, blockRect.Position.Y + 5.0f, badgeSize.X + 6.0f, 12.0f);
     }
 
     private Vector2 GetBlockCenter(BoardFlightSnapshot flight)
