@@ -1,0 +1,41 @@
+{
+  "airportId": "GMP",
+  "viewport": { "width": 1920, "height": 1080 },
+  "nodes": [
+    { "nodeId": "RW14R-THR", "x": 180, "y": 380, "kind": "runwayEnd" },
+    { "nodeId": "RW14R-EXIT", "x": 780, "y": 380, "kind": "runwayEnd" },
+    { "nodeId": "RW14L-THR", "x": 180, "y": 260, "kind": "runwayEnd" },
+    { "nodeId": "RW14L-EXIT", "x": 780, "y": 260, "kind": "runwayEnd" },
+    { "nodeId": "HP-ARR", "x": 860, "y": 470, "kind": "holdPoint" },
+    { "nodeId": "HP-DEP", "x": 620, "y": 540, "kind": "holdPoint" },
+    { "nodeId": "TX-A", "x": 920, "y": 540, "kind": "taxi" },
+    { "nodeId": "TX-B", "x": 1120, "y": 600, "kind": "taxi" },
+    { "nodeId": "STAND-G1", "x": 1330, "y": 600, "kind": "stand" },
+    { "nodeId": "STAND-G2", "x": 1450, "y": 600, "kind": "stand" },
+    { "nodeId": "STAND-G3", "x": 1570, "y": 600, "kind": "stand" },
+    { "nodeId": "STAND-R1", "x": 1680, "y": 760, "kind": "stand" }
+  ],
+  "edges": [
+    { "from": "RW14R-THR", "to": "RW14R-EXIT", "kind": "runway" },
+    { "from": "RW14L-THR", "to": "RW14L-EXIT", "kind": "runway" },
+    { "from": "RW14R-EXIT", "to": "HP-ARR", "kind": "taxiway" },
+    { "from": "HP-ARR", "to": "TX-A", "kind": "taxiway" },
+    { "from": "TX-A", "to": "TX-B", "kind": "taxiway" },
+    { "from": "TX-B", "to": "STAND-G1", "kind": "taxiway" },
+    { "from": "TX-B", "to": "STAND-G2", "kind": "taxiway" },
+    { "from": "TX-B", "to": "STAND-G3", "kind": "taxiway" },
+    { "from": "TX-B", "to": "STAND-R1", "kind": "taxiway" },
+    { "from": "TX-A", "to": "HP-DEP", "kind": "taxiway" },
+    { "from": "HP-DEP", "to": "RW14R-THR", "kind": "taxiway" }
+  ],
+  "runways": [
+    { "runwayId": "RWY14R", "thresholdNode": "RW14R-THR", "exitNode": "RW14R-EXIT", "active": true },
+    { "runwayId": "RWY14L", "thresholdNode": "RW14L-THR", "exitNode": "RW14L-EXIT", "active": false }
+  ],
+  "standNodes": {
+    "G1": "STAND-G1",
+    "G2": "STAND-G2",
+    "G3": "STAND-G3",
+    "R1": "STAND-R1"
+  }
+}

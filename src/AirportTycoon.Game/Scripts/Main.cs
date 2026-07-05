@@ -18,7 +18,11 @@ public partial class Main : Control
     private Button _oneXButton = null!;
     private Button _fourXButton = null!;
     private Button _sixteenXButton = null!;
+    private Button _towerViewButton = null!;
+    private Button _boardViewButton = null!;
+    private ScrollContainer _boardScroll = null!;
     private SlotBoardControl _slotBoard = null!;
+    private TowerViewControl _towerView = null!;
     private Label _selectionTitleLabel = null!;
     private Label _detailHintLabel = null!;
     private Label _statusValueLabel = null!;
@@ -31,13 +35,21 @@ public partial class Main : Control
     private Label _dragTooltipLabel = null!;
 
     private GameSimulationSession? _session;
+    private AirportLayout? _towerLayout;
+    private TowerTrafficTracker? _towerTracker;
     private BoardSnapshot? _boardSnapshot;
     private string? _selectedFlightNumber;
     private string? _dragFlightNumber;
     private TimeSpan? _dragSlotTime;
+    private string? _dragStandId;
     private string? _dragRejectionReason;
     private IReadOnlyList<BoardSlotPreview> _slotPreviews = Array.Empty<BoardSlotPreview>();
+    private IReadOnlyList<StandReassignPreview> _standPreviews = Array.Empty<StandReassignPreview>();
     private string? _captureBoardPath;
+    private string? _captureTowerPath;
+    private int _captureAdvanceMinutes;
+    private bool _suppressToasts;
+    private ActiveView _activeView = ActiveView.Board;
 
     public override void _Ready()
     {
@@ -51,7 +63,11 @@ public partial class Main : Control
         _oneXButton = GetNode<Button>("HudMargin/HudVBox/TopBar/SpeedButtons/OneXButton");
         _fourXButton = GetNode<Button>("HudMargin/HudVBox/TopBar/SpeedButtons/FourXButton");
         _sixteenXButton = GetNode<Button>("HudMargin/HudVBox/TopBar/SpeedButtons/SixteenXButton");
-        _slotBoard = GetNode<SlotBoardControl>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/BoardScroll/SlotBoard");
+        _towerViewButton = GetNode<Button>("HudMargin/HudVBox/TopBar/ViewButtons/TowerViewButton");
+        _boardViewButton = GetNode<Button>("HudMargin/HudVBox/TopBar/ViewButtons/BoardViewButton");
+        _boardScroll = GetNode<ScrollContainer>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/ViewStack/BoardScroll");
+        _slotBoard = GetNode<SlotBoardControl>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/ViewStack/BoardScroll/SlotBoard");
+        _towerView = GetNode<TowerViewControl>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/ViewStack/TowerView");
         _selectionTitleLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox/SelectionTitleLabel");
         _detailHintLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox/DetailHintLabel");
         _statusValueLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox/StatusValueLabel");
@@ -66,38 +82,52 @@ public partial class Main : Control
         var projectRoot = Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "..", ".."));
         var version = VersionFileReader.ReadVersion(projectRoot);
         _versionLabel.Text = $"v{version}";
-        _viewLabel.Text = "[보드]";
         var window = GetWindow();
         window.Title = $"Airport Tycoon v{version}";
         GD.Print(window.Title);
 
         var options = GameSimulationSession.CreateDefaultOptions(projectRoot, SceneFilePath, version);
         _session = new GameSimulationSession(options);
+        TryInitializeTowerRuntime(projectRoot, _session);
 
         _pauseButton.Pressed += TogglePause;
         _oneXButton.Pressed += () => SetSpeed(SimulationSpeed.OneX);
         _fourXButton.Pressed += () => SetSpeed(SimulationSpeed.FourX);
         _sixteenXButton.Pressed += () => SetSpeed(SimulationSpeed.SixteenX);
+        _boardViewButton.Pressed += () => SetView(ActiveView.Board);
+        _towerViewButton.Pressed += () => SetView(ActiveView.Tower);
         _slotBoard.FlightSelected += SelectFlight;
         _slotBoard.DragStarted += BeginDrag;
         _slotBoard.DragMoved += UpdateDragPreview;
         _slotBoard.DragReleased += CommitDragIfPossible;
+        _slotBoard.StandDragStarted += BeginStandDrag;
+        _slotBoard.StandDragMoved += UpdateStandDragPreview;
+        _slotBoard.StandDragReleased += CommitStandDragIfPossible;
+        _towerView.FlightSelected += SelectFlight;
+
+        _metricsLabel.Text = "OTP --   만족 --   평판 --";
+        _captureBoardPath = System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_CAPTURE_BOARD");
+        _captureTowerPath = System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_CAPTURE_TOWER");
+        _captureAdvanceMinutes = ParseCaptureMinutes(System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_CAPTURE_SIM_MINUTES"));
+
+        if (_captureAdvanceMinutes > 0)
+        {
+            FastForwardForCapture(_captureAdvanceMinutes);
+        }
 
         if (string.Equals(System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_START_PAUSED"), "1", StringComparison.OrdinalIgnoreCase))
         {
             _session.TogglePause();
         }
 
-        _metricsLabel.Text = "OTP --   만족 --   평판 --";
-        _captureBoardPath = System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_CAPTURE_BOARD");
-
-        DrainEvents();
-        RefreshBoardAndDetails();
+        ConsumeRecords(_session.DrainNewRecords());
+        RefreshViewsAndDetails();
         RefreshHud();
+        SetView(!string.IsNullOrWhiteSpace(_captureTowerPath) && _towerLayout is not null ? ActiveView.Tower : ActiveView.Board);
 
-        if (!string.IsNullOrWhiteSpace(_captureBoardPath))
+        if (!string.IsNullOrWhiteSpace(_captureBoardPath) || !string.IsNullOrWhiteSpace(_captureTowerPath))
         {
-            CaptureBoardSoon();
+            CaptureViewSoon();
         }
     }
 
@@ -109,8 +139,14 @@ public partial class Main : Control
         }
 
         _session.AdvanceFrame(delta);
-        DrainEvents();
-        RefreshBoardAndDetails();
+        ConsumeRecords(_session.DrainNewRecords());
+
+        if (_towerTracker is not null && !_session.IsPaused)
+        {
+            _towerTracker.Advance(delta, _session.CurrentSpeed);
+        }
+
+        RefreshViewsAndDetails();
         RefreshHud();
     }
 
@@ -135,6 +171,16 @@ public partial class Main : Control
             case Key.Key3:
                 SetSpeed(SimulationSpeed.SixteenX);
                 break;
+            case Key.Tab:
+                SetView(_activeView == ActiveView.Board ? ActiveView.Tower : ActiveView.Board);
+                break;
+            case Key.F:
+                if (!string.IsNullOrWhiteSpace(_selectedFlightNumber) && _activeView == ActiveView.Tower)
+                {
+                    _towerView.FocusFlight(_selectedFlightNumber);
+                }
+
+                break;
         }
     }
 
@@ -142,6 +188,19 @@ public partial class Main : Control
     {
         _session?.Dispose();
         _session = null;
+    }
+
+    private void TryInitializeTowerRuntime(string projectRoot, GameSimulationSession session)
+    {
+        var layoutPath = ResolveLayoutPath(projectRoot, session.ScenarioPath);
+        if (!File.Exists(layoutPath))
+        {
+            _towerViewButton.Disabled = true;
+            return;
+        }
+
+        _towerLayout = AirportLayoutLoader.Load(layoutPath, session.Scenario);
+        _towerTracker = new TowerTrafficTracker(_towerLayout, session.Scenario);
     }
 
     private void SetSpeed(SimulationSpeed speed)
@@ -156,10 +215,25 @@ public partial class Main : Control
         RefreshHud();
     }
 
+    private void SetView(ActiveView view)
+    {
+        if (view == ActiveView.Tower && _towerLayout is null)
+        {
+            view = ActiveView.Board;
+        }
+
+        _activeView = view;
+        _boardScroll.Visible = view == ActiveView.Board;
+        _towerView.Visible = view == ActiveView.Tower;
+        _boardViewButton.SetPressedNoSignal(view == ActiveView.Board);
+        _towerViewButton.SetPressedNoSignal(view == ActiveView.Tower);
+        _viewLabel.Text = view == ActiveView.Board ? "[보드]" : "[관제탑]";
+    }
+
     private void SelectFlight(string flightNumber)
     {
         _selectedFlightNumber = flightNumber;
-        RefreshBoardAndDetails();
+        RefreshViewsAndDetails();
     }
 
     private void BeginDrag(string flightNumber)
@@ -174,12 +248,30 @@ public partial class Main : Control
         _dragRejectionReason = null;
         _slotPreviews = _session.BuildSlotPreviewMap(flightNumber);
         _selectedFlightNumber = flightNumber;
-        RefreshBoardAndDetails();
+        RefreshViewsAndDetails();
+    }
+
+    private void BeginStandDrag(string flightNumber)
+    {
+        if (_session is null)
+        {
+            return;
+        }
+
+        _dragFlightNumber = flightNumber;
+        _dragSlotTime = null;
+        _dragStandId = null;
+        _dragRejectionReason = null;
+        _slotPreviews = Array.Empty<BoardSlotPreview>();
+        _standPreviews = _session.BuildStandPreviewMap(flightNumber);
+        _selectedFlightNumber = flightNumber;
+        RefreshViewsAndDetails();
     }
 
     private void UpdateDragPreview(TimeSpan? slotTime, Vector2 _)
     {
         _dragSlotTime = slotTime;
+        _dragStandId = null;
         _dragRejectionReason = null;
 
         if (_dragSlotTime.HasValue)
@@ -188,7 +280,22 @@ public partial class Main : Control
             _dragRejectionReason = preview?.RejectionReason;
         }
 
-        RefreshBoardAndDetails();
+        RefreshViewsAndDetails();
+    }
+
+    private void UpdateStandDragPreview(string? standId, Vector2 _)
+    {
+        _dragStandId = standId;
+        _dragSlotTime = null;
+        _dragRejectionReason = null;
+
+        if (!string.IsNullOrWhiteSpace(_dragStandId))
+        {
+            var preview = _standPreviews.FirstOrDefault(item => string.Equals(item.StandId, _dragStandId, StringComparison.OrdinalIgnoreCase));
+            _dragRejectionReason = preview?.RejectionReason;
+        }
+
+        RefreshViewsAndDetails();
     }
 
     private void CommitDragIfPossible(TimeSpan? slotTime)
@@ -196,7 +303,7 @@ public partial class Main : Control
         if (_session is null || string.IsNullOrWhiteSpace(_dragFlightNumber) || !slotTime.HasValue)
         {
             ClearDragState();
-            RefreshBoardAndDetails();
+            RefreshViewsAndDetails();
             return;
         }
 
@@ -205,7 +312,7 @@ public partial class Main : Control
         {
             ShowDragTooltip(preview?.RejectionReason ?? "이 슬롯에는 배치할 수 없습니다.");
             ClearDragState(clearTooltip: false);
-            RefreshBoardAndDetails();
+            RefreshViewsAndDetails();
             return;
         }
 
@@ -222,10 +329,45 @@ public partial class Main : Control
 
         _selectedFlightNumber = _dragFlightNumber;
         ClearDragState(clearTooltip: result.Applied);
-        RefreshBoardAndDetails();
+        RefreshViewsAndDetails();
     }
 
-    private void RefreshBoardAndDetails()
+    private void CommitStandDragIfPossible(string? standId)
+    {
+        if (_session is null || string.IsNullOrWhiteSpace(_dragFlightNumber) || string.IsNullOrWhiteSpace(standId))
+        {
+            ClearDragState();
+            RefreshViewsAndDetails();
+            return;
+        }
+
+        var preview = _standPreviews.FirstOrDefault(item => string.Equals(item.StandId, standId, StringComparison.OrdinalIgnoreCase));
+        if (preview is null || !preview.CanApply)
+        {
+            ShowDragTooltip(preview?.RejectionReason ?? "이 스탠드에는 배치할 수 없습니다.");
+            ClearDragState(clearTooltip: false);
+            RefreshViewsAndDetails();
+            return;
+        }
+
+        var result = _session.ApplyStandReassign(_dragFlightNumber, standId);
+        if (result.Applied)
+        {
+            var suffix = result.PenaltyMinutes > 0 ? $" (+{result.PenaltyMinutes}m)" : string.Empty;
+            PushUiToast($"스탠드 재배정 완료: {_dragFlightNumber} → {standId}{suffix}", isError: false);
+        }
+        else
+        {
+            ShowDragTooltip(result.RejectionReason ?? "스탠드 재배정이 거부되었습니다.");
+            PushUiToast(result.RejectionReason ?? "스탠드 재배정이 거부되었습니다.", isError: true);
+        }
+
+        _selectedFlightNumber = _dragFlightNumber;
+        ClearDragState(clearTooltip: result.Applied);
+        RefreshViewsAndDetails();
+    }
+
+    private void RefreshViewsAndDetails()
     {
         if (_session is null)
         {
@@ -242,7 +384,8 @@ public partial class Main : Control
                 ?.FlightNumber;
         }
 
-        _slotBoard.SetBoardState(_boardSnapshot, _selectedFlightNumber, _dragFlightNumber, _dragSlotTime, _dragRejectionReason, _slotPreviews);
+        _slotBoard.SetBoardState(_boardSnapshot, _selectedFlightNumber, _dragFlightNumber, _dragSlotTime, _dragStandId, _dragRejectionReason, _slotPreviews, _standPreviews);
+        _towerView.SetTowerState(_towerLayout, _towerTracker?.BuildViewState(), _selectedFlightNumber);
         RefreshDetailPanel();
     }
 
@@ -254,13 +397,13 @@ public partial class Main : Control
         if (selectedFlight is null)
         {
             _selectionTitleLabel.Text = "편 선택 대기";
-            _detailHintLabel.Text = "블록을 클릭하면 상세 정보가 표시됩니다.";
+            _detailHintLabel.Text = "보드 블록 또는 관제탑 기체를 클릭하면 상세 정보가 표시됩니다.";
             _statusValueLabel.Text = "-";
             _aircraftValueLabel.Text = "-";
             _slotValueLabel.Text = "-";
             _linkValueLabel.Text = "-";
             _waitingValueLabel.Text = "-";
-            _previewValueLabel.Text = "드래그를 시작하면 영향 편 델타가 여기에 표시됩니다.";
+            _previewValueLabel.Text = "보드에서 드래그를 시작하면 영향 편 델타가 여기에 표시됩니다.";
             return;
         }
 
@@ -283,7 +426,27 @@ public partial class Main : Control
     {
         if (!_dragSlotTime.HasValue)
         {
-            return "드래그를 시작하면 영향 편 델타가 여기에 표시됩니다.";
+            if (!string.IsNullOrWhiteSpace(_dragStandId))
+            {
+                var standPreview = _standPreviews.FirstOrDefault(item => string.Equals(item.StandId, _dragStandId, StringComparison.OrdinalIgnoreCase));
+                if (standPreview is null)
+                {
+                    return "선택한 스탠드 프리뷰를 계산하지 못했습니다.";
+                }
+
+                if (!standPreview.CanApply)
+                {
+                    return $"배치 불가: {standPreview.RejectionReason}";
+                }
+
+                return standPreview.PenaltyMinutes > 0
+                    ? $"스탠드 배치 가능: {_dragStandId} / 궁합 페널티 +{standPreview.PenaltyMinutes}m"
+                    : $"스탠드 배치 가능: {_dragStandId} / 정상";
+            }
+
+            return _activeView == ActiveView.Board
+                ? "드래그를 시작하면 영향 편 델타가 여기에 표시됩니다."
+                : "관제탑 뷰에서는 선택 편 정보만 공유됩니다.";
         }
 
         var preview = _slotPreviews.FirstOrDefault(item => item.SlotTime == _dragSlotTime.Value);
@@ -307,14 +470,19 @@ public partial class Main : Control
             : $"배치 가능: {_dragSlotTime.Value:hh\\:mm}\n{string.Join("\n", affected)}";
     }
 
-    private void DrainEvents()
+    private void ConsumeRecords(IReadOnlyList<SimEventRecord> records)
     {
-        if (_session is null)
+        if (_towerTracker is not null)
+        {
+            _towerTracker.ApplyEvents(records);
+        }
+
+        if (_suppressToasts)
         {
             return;
         }
 
-        foreach (var record in _session.DrainNewRecords())
+        foreach (var record in records)
         {
             var level = GetField(record, "level");
             if (!string.Equals(level, "WARN", StringComparison.OrdinalIgnoreCase) &&
@@ -356,7 +524,15 @@ public partial class Main : Control
 
         _clockLabel.Text = _session.CurrentTime.ToString(@"hh\:mm");
         _clockLabel.Modulate = _session.IsPaused ? new Color(0.65f, 0.73f, 0.79f) : Colors.White;
-        _curfewLabel.Text = $"커퓨 - {FormatRemaining(_session.EndTime - _session.CurrentTime)}";
+
+        var remaining = _session.EndTime - _session.CurrentTime;
+        _curfewLabel.Text = $"커퓨 - {FormatRemaining(remaining)}";
+        _curfewLabel.Modulate = remaining <= TimeSpan.FromMinutes(20)
+            ? new Color("#F09090")
+            : remaining <= TimeSpan.FromMinutes(60)
+                ? new Color("#E5A93D")
+                : new Color("#C9D4E5");
+
         _pauseButton.SetPressedNoSignal(_session.IsPaused);
         _oneXButton.SetPressedNoSignal(!_session.IsPaused && _session.CurrentSpeed == SimulationSpeed.OneX);
         _fourXButton.SetPressedNoSignal(!_session.IsPaused && _session.CurrentSpeed == SimulationSpeed.FourX);
@@ -367,8 +543,10 @@ public partial class Main : Control
     {
         _dragFlightNumber = null;
         _dragSlotTime = null;
+        _dragStandId = null;
         _dragRejectionReason = null;
         _slotPreviews = Array.Empty<BoardSlotPreview>();
+        _standPreviews = Array.Empty<StandReassignPreview>();
         if (clearTooltip)
         {
             _dragTooltipPanel.Visible = false;
@@ -382,29 +560,78 @@ public partial class Main : Control
         _dragTooltipPanel.Visible = !string.IsNullOrWhiteSpace(message);
     }
 
-    private async void CaptureBoardSoon()
+    private void FastForwardForCapture(int simMinutes)
+    {
+        if (_session is null || simMinutes <= 0)
+        {
+            return;
+        }
+
+        _suppressToasts = true;
+        try
+        {
+            var targetTime = _session.CurrentTime + TimeSpan.FromMinutes(simMinutes);
+            _session.SetSpeed(SimulationSpeed.SixteenX);
+
+            var iterations = 0;
+            while (_session.CurrentTime < targetTime && !_session.IsComplete && iterations < 240)
+            {
+                _session.AdvanceFrame(1.0d);
+                ConsumeRecords(_session.DrainNewRecords());
+                _towerTracker?.Advance(1.0d, _session.CurrentSpeed);
+                iterations++;
+            }
+
+            _session.TogglePause();
+        }
+        finally
+        {
+            _suppressToasts = false;
+        }
+    }
+
+    private async void CaptureViewSoon()
     {
         try
         {
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
-            if (string.IsNullOrWhiteSpace(_captureBoardPath))
+            var outputPath = !string.IsNullOrWhiteSpace(_captureTowerPath) ? _captureTowerPath : _captureBoardPath;
+            if (string.IsNullOrWhiteSpace(outputPath))
             {
                 return;
             }
 
-            var directory = Path.GetDirectoryName(_captureBoardPath);
+            if (!string.IsNullOrWhiteSpace(_captureTowerPath))
+            {
+                SetView(ActiveView.Tower);
+            }
+            else
+            {
+                SetView(ActiveView.Board);
+            }
+
+            var directory = Path.GetDirectoryName(outputPath);
             if (!string.IsNullOrWhiteSpace(directory))
             {
                 Directory.CreateDirectory(directory);
             }
 
-            RefreshBoardAndDetails();
+            RefreshViewsAndDetails();
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+            if (string.IsNullOrWhiteSpace(_captureTowerPath) && _boardSnapshot is not null)
+            {
+                var targetScroll = _slotBoard.GetRecommendedScrollX(_boardSnapshot.CurrentTime, _boardScroll.Size.X);
+                _boardScroll.ScrollHorizontal = targetScroll;
+                _boardScroll.GetHScrollBar().Value = targetScroll;
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            }
 
             var image = GetViewport().GetTexture().GetImage();
-            var saveError = image.SavePng(_captureBoardPath);
-            GD.Print($"Board capture save result: {saveError} path={_captureBoardPath}");
+            var saveError = image.SavePng(outputPath);
+            GD.Print($"View capture save result: {saveError} path={outputPath}");
 
             if (!string.Equals(System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_CAPTURE_EXIT"), "0", StringComparison.OrdinalIgnoreCase))
             {
@@ -413,8 +640,20 @@ public partial class Main : Control
         }
         catch (Exception exception)
         {
-            GD.PushError($"Board capture failed: {exception}");
+            GD.PushError($"View capture failed: {exception}");
         }
+    }
+
+    private static string ResolveLayoutPath(string projectRoot, string scenarioPath)
+    {
+        var scenarioStem = Path.GetFileNameWithoutExtension(scenarioPath);
+        var airportId = scenarioStem.Split('-', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() ?? "gmp";
+        return Path.Combine(projectRoot, "data", "airports", $"{airportId.ToLowerInvariant()}-layout.json");
+    }
+
+    private static int ParseCaptureMinutes(string? value)
+    {
+        return int.TryParse(value, out var minutes) ? Math.Max(0, minutes) : 0;
     }
 
     private static string BuildToastMessage(SimEventRecord record, string level)
@@ -442,5 +681,11 @@ public partial class Main : Control
         }
 
         return $"{(int)remaining.TotalHours:00}:{remaining.Minutes:00}";
+    }
+
+    private enum ActiveView
+    {
+        Board,
+        Tower,
     }
 }

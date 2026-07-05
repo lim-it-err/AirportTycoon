@@ -6,6 +6,7 @@ namespace AirportTycoon.Game.Runtime;
 
 public sealed class GameSimulationSession : IDisposable
 {
+    private readonly string _scenarioPath;
     private readonly string _simLogPath;
     private readonly string _replayPath;
     private readonly InMemorySimEventSink _memorySink;
@@ -23,6 +24,7 @@ public sealed class GameSimulationSession : IDisposable
 
         _simLogPath = options.SimLogPath;
         _replayPath = options.ReplayPath;
+        _scenarioPath = options.ScenarioPath;
         _scenario = ReplayScenarioLoader.Load(options.ScenarioPath);
         _memorySink = new InMemorySimEventSink();
         var fileSink = new JsonLinesSimEventSink(_simLogPath);
@@ -50,9 +52,13 @@ public sealed class GameSimulationSession : IDisposable
 
     public string ReplayPath => _replayPath;
 
+    public string ScenarioPath => _scenarioPath;
+
     public TimeSpan CurrentTime => _simulation.CurrentTime;
 
     public TimeSpan EndTime => _scenario.EndTime;
+
+    public AirportScenario Scenario => _scenario;
 
     public SimulationSpeed CurrentSpeed { get; private set; }
 
@@ -148,6 +154,13 @@ public sealed class GameSimulationSession : IDisposable
         }
 
         return previews;
+    }
+
+    public IReadOnlyList<StandReassignPreview> BuildStandPreviewMap(string flightNumber)
+    {
+        return _scenario.Stands
+            .Select(stand => _simulation.PreviewStandReassign(flightNumber, stand.StandId))
+            .ToArray();
     }
 
     public void Dispose()

@@ -36,6 +36,8 @@ internal sealed class FlightRotationState
 
     public TimeSpan? TurnaroundStartedAt { get; set; }
 
+    public TimeSpan? StandAssignedAt { get; set; }
+
     public TimeSpan ActualArrivalTime => AssignedArrivalSlotTime + TimeSpan.FromMinutes(CurrentArrivalDelayMinutes);
 
     public int EffectiveTurnaroundMinutes => Plan.MinimumTurnaroundMinutes + CurrentStandPenaltyMinutes;

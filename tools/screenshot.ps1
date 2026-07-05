@@ -1,5 +1,8 @@
 param(
-    [string]$OutputPath = ""
+    [string]$OutputPath = "",
+    [ValidateSet('board', 'tower')]
+    [string]$View = "board",
+    [int]$AdvanceMinutes = 0
 )
 
 $ErrorActionPreference = 'Stop'
@@ -14,7 +17,8 @@ else {
 }
 
 if ([string]::IsNullOrWhiteSpace($OutputPath)) {
-    $OutputPath = Join-Path $repoRoot ("logs\board-capture-{0}.png" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+    $prefix = if ($View -eq 'tower') { 'tower' } else { 'board' }
+    $OutputPath = Join-Path $repoRoot ("logs\{0}-capture-{1}.png" -f $prefix, (Get-Date -Format 'yyyyMMdd-HHmmss'))
 }
 elseif (-not [System.IO.Path]::IsPathRooted($OutputPath)) {
     $OutputPath = Join-Path $repoRoot $OutputPath
@@ -32,7 +36,13 @@ if (-not (Test-Path $godotBin)) {
 Push-Location $repoRoot
 try {
     $env:AIRPORTTYCOON_START_PAUSED = '1'
-    $env:AIRPORTTYCOON_CAPTURE_BOARD = $OutputPath
+    if ($View -eq 'tower') {
+        $env:AIRPORTTYCOON_CAPTURE_TOWER = $OutputPath
+    }
+    else {
+        $env:AIRPORTTYCOON_CAPTURE_BOARD = $OutputPath
+    }
+    $env:AIRPORTTYCOON_CAPTURE_SIM_MINUTES = [Math]::Max(0, $AdvanceMinutes)
     $env:AIRPORTTYCOON_CAPTURE_EXIT = '1'
 
     & $godotBin --path '.\src\AirportTycoon.Game' --quit-after 5
@@ -44,11 +54,13 @@ try {
         throw "Board capture PNG was not created: $OutputPath"
     }
 
-    Write-Output "Board screenshot saved: $OutputPath"
+    Write-Output "$View screenshot saved: $OutputPath"
 }
 finally {
     Remove-Item Env:AIRPORTTYCOON_START_PAUSED -ErrorAction SilentlyContinue
     Remove-Item Env:AIRPORTTYCOON_CAPTURE_BOARD -ErrorAction SilentlyContinue
+    Remove-Item Env:AIRPORTTYCOON_CAPTURE_TOWER -ErrorAction SilentlyContinue
+    Remove-Item Env:AIRPORTTYCOON_CAPTURE_SIM_MINUTES -ErrorAction SilentlyContinue
     Remove-Item Env:AIRPORTTYCOON_CAPTURE_EXIT -ErrorAction SilentlyContinue
     Pop-Location
 }

@@ -218,13 +218,77 @@ public sealed class M0Simulation
         return new StandReassignResult(true, null, stand.StandId, state.CurrentStandPenaltyMinutes);
     }
 
+    public StandReassignPreview PreviewStandReassign(string flightNumber, string standId)
+    {
+        if (_standsById.Count == 0)
+        {
+            return new StandReassignPreview(standId, false, "이 시나리오에는 스탠드 구성이 없습니다.", 0);
+        }
+
+        var state = FindRotationState(flightNumber);
+        if (!_standsById.TryGetValue(standId, out var stand))
+        {
+            return new StandReassignPreview(standId, false, $"알 수 없는 스탠드입니다: {standId}", 0);
+        }
+
+        if (state.Phase == FlightPhase.Departed)
+        {
+            return new StandReassignPreview(standId, false, "이미 출발한 항공편에는 스탠드를 재배정할 수 없습니다.", 0);
+        }
+
+        if (IsStandOccupiedByAnother(state, stand.StandId))
+        {
+            return new StandReassignPreview(standId, false, $"이미 다른 기체가 스탠드를 점유 중입니다: {stand.StandId}", 0);
+        }
+
+        return new StandReassignPreview(standId, true, null, GetStandPenaltyMinutes(state, stand));
+    }
+
     public BoardSnapshot GetBoardSnapshot()
     {
         var flights = new List<BoardFlightSnapshot>(_rotationStates.Count * 2);
+        var stands = new List<BoardStandSnapshot>(_scenario.Stands.Count);
+        var waitingFlights = new List<BoardWaitingFlightSnapshot>();
         foreach (var state in _rotationStates)
         {
             flights.Add(BuildArrivalSnapshot(state));
             flights.Add(BuildDepartureSnapshot(state));
+            if (state.Phase == FlightPhase.Landed && string.IsNullOrWhiteSpace(state.CurrentStandId))
+            {
+                waitingFlights.Add(new BoardWaitingFlightSnapshot(
+                    state.Plan.RotationId,
+                    state.Plan.ArrivalFlightNumber,
+                    state.Plan.DepartureFlightNumber,
+                    state.Plan.AircraftId,
+                    "게이트 대기"));
+            }
+        }
+
+        foreach (var stand in _scenario.Stands)
+        {
+            var occupiedState = _rotationStates.FirstOrDefault(state => string.Equals(state.CurrentStandId, stand.StandId, StringComparison.OrdinalIgnoreCase));
+            if (occupiedState is null)
+            {
+                stands.Add(new BoardStandSnapshot(stand.StandId, stand.Type, null, null, null, null, null, null, 0.0f, 0));
+                continue;
+            }
+
+            var occupiedFrom = occupiedState.StandAssignedAt ?? occupiedState.ActualArrivalTime;
+            var occupiedUntil = _slotTable.GetAssignedSlot(occupiedState.Plan.DepartureFlightNumber) ?? occupiedState.ReadyForDepartureTime;
+            var total = Math.Max(1.0, (occupiedUntil - occupiedFrom).TotalMinutes);
+            var progress = Math.Clamp((float)((_clock.CurrentTime - occupiedFrom).TotalMinutes / total), 0.0f, 1.0f);
+
+            stands.Add(new BoardStandSnapshot(
+                stand.StandId,
+                stand.Type,
+                occupiedState.Plan.RotationId,
+                occupiedState.Plan.ArrivalFlightNumber,
+                occupiedState.Plan.DepartureFlightNumber,
+                occupiedState.Plan.AircraftId,
+                occupiedFrom,
+                occupiedUntil,
+                progress,
+                occupiedState.CurrentStandPenaltyMinutes));
         }
 
         return new BoardSnapshot(
@@ -233,7 +297,9 @@ public sealed class M0Simulation
             _scenario.StartTime,
             _scenario.EndTime,
             _clock.CurrentTime,
-            flights.OrderBy(flight => flight.SlotTime).ThenBy(flight => flight.OperationType));
+            flights.OrderBy(flight => flight.SlotTime).ThenBy(flight => flight.OperationType),
+            stands,
+            waitingFlights);
     }
 
     private static int ResolveArrivalDelayMinutes(FlightRotationPlan plan, IRng rng)
@@ -572,7 +638,7 @@ public sealed class M0Simulation
             delayMinutes,
             state.Phase != FlightPhase.Scheduled,
             statusText,
-            waitingReason: null,
+            waitingReason: state.Phase == FlightPhase.Landed && string.IsNullOrWhiteSpace(state.CurrentStandId) ? "게이트 대기" : null,
             expectedWaitMinutes: null);
     }
 
@@ -836,6 +902,7 @@ public sealed class M0Simulation
         state.CurrentStandId = stand.StandId;
         state.CurrentStandType = stand.Type;
         state.CurrentStandPenaltyMinutes = penaltyMinutes;
+        state.StandAssignedAt = _clock.CurrentTime;
         EmitStandAssigned(state, stand, penaltyMinutes, mode);
     }
 
@@ -854,6 +921,7 @@ public sealed class M0Simulation
         state.CurrentStandId = null;
         state.CurrentStandType = null;
         state.CurrentStandPenaltyMinutes = 0;
+        state.StandAssignedAt = null;
     }
 
     private void EmitStandAssigned(FlightRotationState state, StandDefinition stand, int penaltyMinutes, string mode)
