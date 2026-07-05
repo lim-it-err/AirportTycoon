@@ -1,7 +1,9 @@
 # Godot
 .godot/
 *.import
-export_presets.cfg
+
+# 배포 산출물
+build/
 
 # .NET
 bin/
