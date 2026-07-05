@@ -1,3 +1,4 @@
+using AirportTycoon.Core.Logging;
 using AirportTycoon.Core.Simulation;
 using AirportTycoon.Game.Runtime;
 using ReplayRunner;
@@ -122,6 +123,86 @@ public sealed class GameSimulationSessionTests
         }
     }
 
+    [Fact]
+    public void StandReassignReplaySequenceKeepsTowerTrackerStable()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), "AirportTycoon-GameSessionTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempRoot);
+
+        try
+        {
+            var repositoryRoot = FindRepositoryRoot();
+            var options = new GameSimulationSessionOptions(
+                scenarioPath: Path.Combine(repositoryRoot, "data", "scenarios", "gmp-day1.json"),
+                simLogPath: Path.Combine(tempRoot, "sim.jsonl"),
+                replayPath: Path.Combine(tempRoot, "replay.json"),
+                scenePath: "res://Main.tscn",
+                version: "0.3.0-dev",
+                seed: 20260705,
+                initialSpeed: SimulationSpeed.OneX);
+
+            using var session = new GameSimulationSession(options);
+            var layout = AirportLayoutLoader.Load(Path.Combine(repositoryRoot, "data", "airports", "gmp-layout.json"), session.Scenario);
+            var tracker = new TowerTrafficTracker(layout, session.Scenario);
+
+            tracker.ApplyEvents(session.DrainNewRecords());
+            AdvanceTo(session, tracker, new TimeSpan(6, 43, 0));
+            Assert.True(session.ApplyStandReassign("OZ8902", "G3").Applied);
+            tracker.ApplyEvents(session.DrainNewRecords());
+            tracker.BuildViewState();
+
+            AdvanceTo(session, tracker, new TimeSpan(6, 48, 0));
+            Assert.True(session.ApplyStandReassign("OZ8902", "R1").Applied);
+            tracker.ApplyEvents(session.DrainNewRecords());
+            tracker.BuildViewState();
+
+            AdvanceTo(session, tracker, new TimeSpan(6, 53, 0));
+            Assert.True(session.ApplyStandReassign("OZ8902", "G3").Applied);
+            tracker.ApplyEvents(session.DrainNewRecords());
+            var viewState = tracker.BuildViewState();
+
+            Assert.Contains(viewState.Stands, stand => stand.StandId == "G3" && stand.OccupiedFlightNumber == "OZ8902");
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void CrashReportWriterWritesStackAndRecentSimEvents()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), "AirportTycoon-CrashWriterTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempRoot);
+
+        try
+        {
+            var records = new[]
+            {
+                new SimEventRecord(new TimeSpan(6, 43, 0), 51, "StandReleased", new[] { SimEventField.FromString("flight", "OZ8902") }),
+                new SimEventRecord(new TimeSpan(6, 43, 0), 52, "StandAssigned", new[] { SimEventField.FromString("flight", "OZ8902"), SimEventField.FromString("stand", "G3") }),
+            };
+
+            var crashPath = CrashReportWriter.Write(tempRoot, "GameTests", new InvalidOperationException("toast overflow"), records);
+            var text = File.ReadAllText(crashPath);
+
+            Assert.Contains("context: GameTests", text);
+            Assert.Contains("toast overflow", text);
+            Assert.Contains("\"seq\":51", text);
+            Assert.Contains("\"type\":\"StandAssigned\"", text);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+    }
+
     private static string FindRepositoryRoot()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
@@ -136,5 +217,15 @@ public sealed class GameSimulationSessionTests
         }
 
         throw new DirectoryNotFoundException("저장소 루트를 찾지 못했습니다.");
+    }
+
+    private static void AdvanceTo(GameSimulationSession session, TowerTrafficTracker tracker, TimeSpan targetTime)
+    {
+        while (session.CurrentTime < targetTime && !session.IsComplete)
+        {
+            session.AdvanceFrame(1.0d);
+            tracker.ApplyEvents(session.DrainNewRecords());
+            tracker.Advance(1.0d, session.CurrentSpeed);
+        }
     }
 }

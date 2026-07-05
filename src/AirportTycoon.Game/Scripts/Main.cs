@@ -3,11 +3,13 @@ using AirportTycoon.Core.Logging;
 using AirportTycoon.Core.Simulation;
 using AirportTycoon.Game.Runtime;
 using Godot;
+using System.Threading;
 
 namespace AirportTycoon.Game.Scripts;
 
 public partial class Main : Control
 {
+    private string _projectRoot = string.Empty;
     private Label _clockLabel = null!;
     private Label _metricsLabel = null!;
     private Label _curfewLabel = null!;
@@ -50,9 +52,14 @@ public partial class Main : Control
     private int _captureAdvanceMinutes;
     private bool _suppressToasts;
     private ActiveView _activeView = ActiveView.Board;
+    private bool _crashHandlersRegistered;
+    private int _fatalExceptionHandled;
 
     public override void _Ready()
     {
+        _projectRoot = Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "..", ".."));
+        try
+        {
         _clockLabel = GetNode<Label>("HudMargin/HudVBox/TopBar/ClockLabel");
         _metricsLabel = GetNode<Label>("HudMargin/HudVBox/TopBar/MetricsLabel");
         _curfewLabel = GetNode<Label>("HudMargin/HudVBox/TopBar/CurfewLabel");
@@ -79,16 +86,16 @@ public partial class Main : Control
         _dragTooltipPanel = GetNode<PanelContainer>("DragTooltipPanel");
         _dragTooltipLabel = GetNode<Label>("DragTooltipPanel/DragTooltipLabel");
 
-        var projectRoot = Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "..", ".."));
-        var version = VersionFileReader.ReadVersion(projectRoot);
+        var version = VersionFileReader.ReadVersion(_projectRoot);
         _versionLabel.Text = $"v{version}";
         var window = GetWindow();
         window.Title = $"Airport Tycoon v{version}";
         GD.Print(window.Title);
 
-        var options = GameSimulationSession.CreateDefaultOptions(projectRoot, SceneFilePath, version);
+        var options = GameSimulationSession.CreateDefaultOptions(_projectRoot, SceneFilePath, version);
         _session = new GameSimulationSession(options);
-        TryInitializeTowerRuntime(projectRoot, _session);
+        RegisterCrashHandlers();
+        TryInitializeTowerRuntime(_projectRoot, _session);
 
         _pauseButton.Pressed += TogglePause;
         _oneXButton.Pressed += () => SetSpeed(SimulationSpeed.OneX);
@@ -129,10 +136,17 @@ public partial class Main : Control
         {
             CaptureViewSoon();
         }
+        }
+        catch (Exception exception)
+        {
+            HandleFatalException(exception, "Main._Ready");
+        }
     }
 
     public override void _Process(double delta)
     {
+        try
+        {
         if (_session is null)
         {
             return;
@@ -148,10 +162,17 @@ public partial class Main : Control
 
         RefreshViewsAndDetails();
         RefreshHud();
+        }
+        catch (Exception exception)
+        {
+            HandleFatalException(exception, "Main._Process");
+        }
     }
 
     public override void _UnhandledInput(InputEvent @event)
     {
+        try
+        {
         if (_session is null || @event is not InputEventKey keyEvent || !keyEvent.Pressed || keyEvent.Echo)
         {
             return;
@@ -182,10 +203,22 @@ public partial class Main : Control
 
                 break;
         }
+        }
+        catch (Exception exception)
+        {
+            HandleFatalException(exception, "Main._UnhandledInput");
+        }
     }
 
     public override void _ExitTree()
     {
+        if (_crashHandlersRegistered)
+        {
+            AppDomain.CurrentDomain.UnhandledException -= OnUnhandledException;
+            TaskScheduler.UnobservedTaskException -= OnUnobservedTaskException;
+            _crashHandlersRegistered = false;
+        }
+
         _session?.Dispose();
         _session = null;
     }
@@ -511,7 +544,9 @@ public partial class Main : Control
 
         while (_toastContainer.GetChildCount() > 3)
         {
-            _toastContainer.GetChild(0).QueueFree();
+            var oldest = _toastContainer.GetChild(0);
+            _toastContainer.RemoveChild(oldest);
+            oldest.QueueFree();
         }
     }
 
@@ -640,8 +675,76 @@ public partial class Main : Control
         }
         catch (Exception exception)
         {
-            GD.PushError($"View capture failed: {exception}");
+            HandleFatalException(exception, "Main.CaptureViewSoon");
         }
+    }
+
+    private void RegisterCrashHandlers()
+    {
+        if (_crashHandlersRegistered)
+        {
+            return;
+        }
+
+        AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;
+        TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
+        _crashHandlersRegistered = true;
+    }
+
+    private void OnUnhandledException(object sender, UnhandledExceptionEventArgs args)
+    {
+        var exception = args.ExceptionObject as Exception ?? new InvalidOperationException($"미처리 예외 객체: {args.ExceptionObject}");
+        HandleFatalException(exception, "AppDomain.UnhandledException");
+    }
+
+    private void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs args)
+    {
+        HandleFatalException(args.Exception, "TaskScheduler.UnobservedTaskException");
+        args.SetObserved();
+    }
+
+    private void HandleFatalException(Exception exception, string context)
+    {
+        if (Interlocked.Exchange(ref _fatalExceptionHandled, 1) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            CrashReportWriter.Write(
+                ResolveCrashSessionDirectory(),
+                context,
+                exception,
+                _session?.GetRecentRecords(200));
+        }
+        catch (Exception crashWriteException)
+        {
+            GD.PushError($"crash.txt 기록 실패: {crashWriteException}");
+        }
+
+        GD.PushError($"치명적 예외 발생 ({context}): {exception}");
+        if (IsInsideTree())
+        {
+            GetTree().Quit(1);
+        }
+    }
+
+    private string ResolveCrashSessionDirectory()
+    {
+        if (_session is not null)
+        {
+            var sessionDirectory = Path.GetDirectoryName(_session.SimLogPath);
+            if (!string.IsNullOrWhiteSpace(sessionDirectory))
+            {
+                return sessionDirectory;
+            }
+        }
+
+        var logsRoot = string.IsNullOrWhiteSpace(_projectRoot)
+            ? Path.Combine(Path.GetTempPath(), "AirportTycoon", "logs")
+            : Path.Combine(_projectRoot, "logs");
+        return SessionLogPaths.CreateSessionDirectory(logsRoot, $"crash-{DateTime.UtcNow:yyyyMMdd-HHmmss}");
     }
 
     private static string ResolveLayoutPath(string projectRoot, string scenarioPath)

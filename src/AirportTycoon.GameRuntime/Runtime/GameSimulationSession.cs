@@ -129,6 +129,18 @@ public sealed class GameSimulationSession : IDisposable
         return records;
     }
 
+    public IReadOnlyList<SimEventRecord> GetRecentRecords(int maxCount)
+    {
+        if (maxCount <= 0 || _memorySink.Records.Count == 0)
+        {
+            return Array.Empty<SimEventRecord>();
+        }
+
+        return _memorySink.Records
+            .Skip(Math.Max(0, _memorySink.Records.Count - maxCount))
+            .ToArray();
+    }
+
     public ReassignPreview PreviewReassign(string flightNumber, TimeSpan slotTime)
     {
         return _simulation.PreviewReassign(flightNumber, slotTime);
