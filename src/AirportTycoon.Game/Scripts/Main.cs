@@ -78,6 +78,8 @@ public partial class Main : Control
     private string? _captureBoardPath;
     private string? _captureTowerPath;
     private int _captureAdvanceMinutes;
+    private double? _dragTooltipExpiresAtSeconds;
+    private int _warningEventCount;
     private bool _suppressToasts;
     private bool _daySummaryShown;
     private ActiveView _activeView = ActiveView.Board;
@@ -226,6 +228,7 @@ public partial class Main : Control
         RefreshHud();
         TryShowDaySummary();
         PruneExpiredToasts();
+        PruneExpiredDragTooltip();
         }
         catch (Exception exception)
         {
@@ -259,6 +262,10 @@ public partial class Main : Control
             case Key.Tab:
                 ToggleViewFromKeyboard();
                 break;
+            case Key.Escape:
+                ClearDragState();
+                RefreshViewsAndDetails();
+                break;
             case Key.F:
                 if (!string.IsNullOrWhiteSpace(_selectedFlightNumber) && _activeView == ActiveView.Tower)
                 {
@@ -280,14 +287,22 @@ public partial class Main : Control
         {
             if (@event is not InputEventKey keyEvent ||
                 !keyEvent.Pressed ||
-                keyEvent.Echo ||
-                keyEvent.Keycode != Key.Tab)
+                keyEvent.Echo)
             {
                 return;
             }
 
-            ToggleViewFromKeyboard();
-            GetViewport().SetInputAsHandled();
+            if (keyEvent.Keycode == Key.Tab)
+            {
+                ToggleViewFromKeyboard();
+                GetViewport().SetInputAsHandled();
+            }
+            else if (keyEvent.Keycode == Key.Escape)
+            {
+                ClearDragState();
+                RefreshViewsAndDetails();
+                GetViewport().SetInputAsHandled();
+            }
         }
         catch (Exception exception)
         {
@@ -607,8 +622,14 @@ public partial class Main : Control
             _towerTracker = null;
             _towerViewButton.Disabled = false;
             _selectedFlightNumber = null;
+            _warningEventCount = 0;
             _daySummaryShown = false;
             _daySummaryPanel.Visible = false;
+            foreach (var entry in _toastEntries.Values.ToArray())
+            {
+                RemoveToast(entry);
+            }
+
             ClearDragState();
 
             var options = CreateOptionsForScenario(scenarioPath);
@@ -978,8 +999,8 @@ public partial class Main : Control
         var preview = _slotPreviews.FirstOrDefault(item => item.SlotTime == slotTime.Value);
         if (preview is null || !preview.CanApply)
         {
-            ShowDragTooltip(preview?.RejectionReason ?? "이 슬롯에는 배치할 수 없습니다.");
-            ClearDragState(clearTooltip: false);
+            PushUiToast(preview?.RejectionReason ?? "이 슬롯에는 배치할 수 없습니다.", isError: true);
+            ClearDragState();
             RefreshViewsAndDetails();
             return;
         }
@@ -991,12 +1012,11 @@ public partial class Main : Control
         }
         else
         {
-            ShowDragTooltip(result.RejectionReason ?? "재배정이 거부되었습니다.");
             PushUiToast(result.RejectionReason ?? "재배정이 거부되었습니다.", isError: true);
         }
 
         _selectedFlightNumber = _dragFlightNumber;
-        ClearDragState(clearTooltip: result.Applied);
+        ClearDragState();
         RefreshViewsAndDetails();
     }
 
@@ -1012,8 +1032,8 @@ public partial class Main : Control
         var preview = _slotPreviews.FirstOrDefault(item => item.SlotTime == slotTime.Value);
         if (preview is null || !preview.CanApply)
         {
-            ShowDragTooltip(preview?.RejectionReason ?? "이 위치로 로테이션을 이동할 수 없습니다.");
-            ClearDragState(clearTooltip: false);
+            PushUiToast(preview?.RejectionReason ?? "이 위치로 로테이션을 이동할 수 없습니다.", isError: true);
+            ClearDragState();
             RefreshViewsAndDetails();
             return;
         }
@@ -1025,12 +1045,11 @@ public partial class Main : Control
         }
         else
         {
-            ShowDragTooltip(result.RejectionReason ?? "로테이션 시프트가 거부되었습니다.");
             PushUiToast(result.RejectionReason ?? "로테이션 시프트가 거부되었습니다.", isError: true);
         }
 
         _selectedFlightNumber = _dragFlightNumber;
-        ClearDragState(clearTooltip: result.Applied);
+        ClearDragState();
         RefreshViewsAndDetails();
     }
 
@@ -1046,8 +1065,8 @@ public partial class Main : Control
         var preview = _standPreviews.FirstOrDefault(item => string.Equals(item.StandId, standId, StringComparison.OrdinalIgnoreCase));
         if (preview is null || !preview.CanApply)
         {
-            ShowDragTooltip(preview?.RejectionReason ?? "이 스탠드에는 배치할 수 없습니다.");
-            ClearDragState(clearTooltip: false);
+            PushUiToast(preview?.RejectionReason ?? "이 스탠드에는 배치할 수 없습니다.", isError: true);
+            ClearDragState();
             RefreshViewsAndDetails();
             return;
         }
@@ -1060,12 +1079,11 @@ public partial class Main : Control
         }
         else
         {
-            ShowDragTooltip(result.RejectionReason ?? "스탠드 재배정이 거부되었습니다.");
             PushUiToast(result.RejectionReason ?? "스탠드 재배정이 거부되었습니다.", isError: true);
         }
 
         _selectedFlightNumber = _dragFlightNumber;
-        ClearDragState(clearTooltip: result.Applied);
+        ClearDragState();
         RefreshViewsAndDetails();
     }
 
@@ -1322,6 +1340,11 @@ public partial class Main : Control
                 continue;
             }
 
+            if (string.Equals(level, "WARN", StringComparison.OrdinalIgnoreCase))
+            {
+                _warningEventCount++;
+            }
+
             PushUiToast(
                 BuildToastMessage(record, level!),
                 string.Equals(level, "ERROR", StringComparison.OrdinalIgnoreCase) ? ToastSeverity.Error : ToastSeverity.Warning);
@@ -1336,7 +1359,8 @@ public partial class Main : Control
     private void PushUiToast(string message, ToastSeverity severity)
     {
         var key = $"{severity}:{message}";
-        var expiresAt = severity == ToastSeverity.Info ? GetNowSeconds() + 5.0d : (double?)null;
+        var lifetime = ToastExpiryPolicy.GetLifetime(severity.ToString());
+        var expiresAt = lifetime.HasValue ? GetNowSeconds() + lifetime.Value.TotalSeconds : (double?)null;
         if (_toastEntries.TryGetValue(key, out var existing))
         {
             existing.ExpiresAtSeconds = expiresAt;
@@ -1432,7 +1456,8 @@ public partial class Main : Control
         _clockLabel.Modulate = _session.IsPaused ? new Color(0.65f, 0.73f, 0.79f) : Colors.White;
 
         var remaining = _session.EndTime - _session.CurrentTime;
-        _curfewLabel.Text = $"커퓨 - {FormatRemaining(remaining)}";
+        var warningCounter = _warningEventCount > 0 ? $"   ⚠ {_warningEventCount}" : string.Empty;
+        _curfewLabel.Text = $"커퓨 - {FormatRemaining(remaining)}{warningCounter}";
         _curfewLabel.Modulate = remaining <= TimeSpan.FromMinutes(20)
             ? new Color("#F09090")
             : remaining <= TimeSpan.FromMinutes(60)
@@ -1489,6 +1514,7 @@ public partial class Main : Control
         {
             _dragTooltipPanel.Visible = false;
             _dragTooltipLabel.Text = string.Empty;
+            _dragTooltipExpiresAtSeconds = null;
         }
     }
 
@@ -1496,6 +1522,17 @@ public partial class Main : Control
     {
         _dragTooltipLabel.Text = message;
         _dragTooltipPanel.Visible = !string.IsNullOrWhiteSpace(message);
+        _dragTooltipExpiresAtSeconds = _dragTooltipPanel.Visible ? GetNowSeconds() + 3.0d : null;
+    }
+
+    private void PruneExpiredDragTooltip()
+    {
+        if (_dragTooltipExpiresAtSeconds.HasValue && _dragTooltipExpiresAtSeconds.Value <= GetNowSeconds())
+        {
+            _dragTooltipPanel.Visible = false;
+            _dragTooltipLabel.Text = string.Empty;
+            _dragTooltipExpiresAtSeconds = null;
+        }
     }
 
     private void FastForwardForCapture(int simMinutes)
