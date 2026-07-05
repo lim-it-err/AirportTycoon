@@ -138,6 +138,7 @@ public partial class Main : Control
         _fleetStatusLabel = GetNode<Label>("FleetStatusLabel");
         _dragTooltipPanel = GetNode<PanelContainer>("DragTooltipPanel");
         _dragTooltipLabel = GetNode<Label>("DragTooltipPanel/DragTooltipLabel");
+        RefreshLayoutSizing();
         ConfigureHudButtonFocus();
         RebuildDetailPanelLayout();
         CreateDaySummaryOverlay();
@@ -239,6 +240,7 @@ public partial class Main : Control
         TryShowDaySummary();
         PruneExpiredToasts();
         PruneExpiredDragTooltip();
+        RefreshLayoutSizing();
         }
         catch (Exception exception)
         {
@@ -393,7 +395,7 @@ public partial class Main : Control
 
     private void RebuildDetailPanelLayout()
     {
-        var detailVBox = GetNode<VBoxContainer>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox");
+        var detailVBox = GetNode<VBoxContainer>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox");
         var statusLabel = detailVBox.GetNode<Label>("StatusLabel");
         var aircraftLabel = detailVBox.GetNode<Label>("AircraftLabel");
         var slotLabel = detailVBox.GetNode<Label>("SlotLabel");
@@ -833,6 +835,22 @@ public partial class Main : Control
         _boardScroll.GetHScrollBar().Value = targetScroll;
         OnBoardScrollChanged(targetScroll);
         RefreshBoardZoomButtons();
+    }
+
+    private void RefreshLayoutSizing()
+    {
+        if (_topBar is null || _contentSplit is null || _detailPanel is null)
+        {
+            return;
+        }
+
+        _topBar.CustomMinimumSize = new Vector2(0, TopHudHeight);
+        _detailPanel.CustomMinimumSize = new Vector2(DetailColumnWidth, 0);
+        var availableWidth = _contentSplit.Size.X;
+        if (availableWidth > DetailColumnWidth)
+        {
+            _contentSplit.SplitOffset = (int)Math.Max(0.0f, availableWidth - DetailColumnWidth);
+        }
     }
 
     private void SelectFlight(string flightNumber)
