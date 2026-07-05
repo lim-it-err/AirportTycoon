@@ -1672,7 +1672,12 @@ public partial class Main : Control
 
             if (_captureDelaySeconds > 0)
             {
-                await ToSignal(GetTree().CreateTimer(_captureDelaySeconds), Godot.Timer.SignalName.Timeout);
+                var waitUntil = Time.GetTicksMsec() + (ulong)(_captureDelaySeconds * 1000);
+                while (Time.GetTicksMsec() < waitUntil)
+                {
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                }
+
                 PruneExpiredDragTooltip();
                 PruneExpiredToasts();
                 RefreshViewsAndDetails();
