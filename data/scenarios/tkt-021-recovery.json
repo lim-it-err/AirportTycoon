@@ -1,0 +1,10 @@
+{
+  "scenarioId": "tkt-021-recovery",
+  "runwayId": "RWY14R",
+  "startTime": "06:00",
+  "endTime": "10:00",
+  "rotations": [
+    { "rotationId": "ROT-REC-001", "aircraftId": "HLREC1", "arrivalFlightNumber": "7C2101", "departureFlightNumber": "7C2102", "arrivalSlotTime": "06:00", "departureSlotTime": "06:30", "minimumTurnaroundMinutes": 50, "recoveryProfile": "aggressive" },
+    { "rotationId": "ROT-REC-002", "aircraftId": "HLREC1", "arrivalFlightNumber": "7C2103", "departureFlightNumber": "7C2104", "arrivalSlotTime": "08:00", "departureSlotTime": "08:45", "minimumTurnaroundMinutes": 35, "plannedArrivalDelayMinutes": 20, "recoveryProfile": "aggressive" }
+  ]
+}

@@ -10,7 +10,10 @@ public sealed class AirportScenario
         IEnumerable<FlightRotationPlan> rotations,
         IEnumerable<StandDefinition>? stands = null,
         IEnumerable<AircraftTypeDefinition>? aircraftTypes = null,
-        BusFleetDefinition? busFleet = null)
+        BusFleetDefinition? busFleet = null,
+        IEnumerable<RunwayCapacityProfile>? runwayCapacityProfiles = null,
+        IEnumerable<RunwayClosureWindow>? runwayClosures = null,
+        IEnumerable<GroundStopWindow>? groundStops = null)
     {
         if (string.IsNullOrWhiteSpace(scenarioId))
         {
@@ -35,6 +38,9 @@ public sealed class AirportScenario
         Stands = (stands ?? Array.Empty<StandDefinition>()).ToArray();
         AircraftTypes = (aircraftTypes ?? Array.Empty<AircraftTypeDefinition>()).ToArray();
         BusFleet = busFleet;
+        RunwayCapacityProfiles = (runwayCapacityProfiles ?? Array.Empty<RunwayCapacityProfile>()).ToArray();
+        RunwayClosures = (runwayClosures ?? Array.Empty<RunwayClosureWindow>()).ToArray();
+        GroundStops = (groundStops ?? Array.Empty<GroundStopWindow>()).ToArray();
     }
 
     public string ScenarioId { get; }
@@ -52,4 +58,10 @@ public sealed class AirportScenario
     public IReadOnlyList<AircraftTypeDefinition> AircraftTypes { get; }
 
     public BusFleetDefinition? BusFleet { get; }
+
+    public IReadOnlyList<RunwayCapacityProfile> RunwayCapacityProfiles { get; }
+
+    public IReadOnlyList<RunwayClosureWindow> RunwayClosures { get; }
+
+    public IReadOnlyList<GroundStopWindow> GroundStops { get; }
 }

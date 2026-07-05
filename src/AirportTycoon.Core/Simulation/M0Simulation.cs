@@ -21,6 +21,16 @@ public sealed class M0Simulation
     private readonly Queue<BusTripTicket> _busQueue = new();
     private readonly List<ActiveBusTrip> _activeBusTrips = new();
     private readonly HashSet<string> _standOverlapForecastKeys = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<RunwayCapacityProfile> _capacityForecastEmitted = new();
+    private readonly HashSet<RunwayCapacityProfile> _capacityActiveEmitted = new();
+    private readonly HashSet<RunwayClosureWindow> _closureStartedEmitted = new();
+    private readonly HashSet<RunwayClosureWindow> _closureEndedEmitted = new();
+    private readonly HashSet<RunwayClosureWindow> _closureWaveEmitted = new();
+    private readonly HashSet<GroundStopWindow> _groundStopStartedEmitted = new();
+    private readonly HashSet<GroundStopWindow> _groundStopEndedEmitted = new();
+    private readonly HashSet<string> _airborneHoldingEmitted = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _departureClosureHoldEmitted = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _groundStopApplied = new(StringComparer.OrdinalIgnoreCase);
     private readonly bool _allowLegacyPostOccupancyStandReassign;
     private bool _sessionStarted;
     private bool _sessionFinished;
@@ -584,6 +594,7 @@ public sealed class M0Simulation
     private void ProcessCurrentTime()
     {
         ProcessBusTrips();
+        ProcessRunwayDisruptions();
         foreach (var state in _rotationStates)
         {
             ProcessRotation(state);
@@ -703,6 +714,12 @@ public sealed class M0Simulation
                         return;
                     }
 
+                    if (IsRunwayClosedAt(_clock.CurrentTime))
+                    {
+                        EmitDepartureClosureHold(state);
+                        return;
+                    }
+
                     if (_clock.CurrentTime >= departureSlot.Value)
                     {
                         var departureDelayMinutes = CalculateDepartureDelayMinutes(GetOperationalReadyForDepartureTime(state), departureSlot);
@@ -724,6 +741,9 @@ public sealed class M0Simulation
                     }
 
                     break;
+
+                case FlightPhase.Diverted:
+                    break;
             }
         }
     }
@@ -744,6 +764,234 @@ public sealed class M0Simulation
             _activeBusTrips.Remove(trip);
             CompleteBusTrip(trip);
         }
+    }
+
+    private void ProcessRunwayDisruptions()
+    {
+        ProcessCapacityProfiles();
+        ProcessRunwayClosures();
+        ProcessGroundStops();
+    }
+
+    private void ProcessCapacityProfiles()
+    {
+        foreach (var profile in _scenario.RunwayCapacityProfiles)
+        {
+            var forecastTime = profile.StartTime - TimeSpan.FromMinutes(profile.ForecastLeadMinutes);
+            if (_clock.CurrentTime >= forecastTime && _clock.CurrentTime < profile.StartTime && _capacityForecastEmitted.Add(profile))
+            {
+                EmitEvent("CapacityForecast", new[]
+                {
+                    SimEventField.FromString("level", "WARN"),
+                    SimEventField.FromString("runway", _scenario.RunwayId),
+                    SimEventField.FromString("start", profile.StartTime.ToString(@"hh\:mm")),
+                    SimEventField.FromString("end", profile.EndTime.ToString(@"hh\:mm")),
+                    SimEventField.FromNumber("capacityPerHour", profile.CapacityPerHour),
+                    SimEventField.FromString("reason", profile.Reason),
+                    SimEventField.FromNumber("predictedDemand", CountAssignedSlots(profile.StartTime, profile.EndTime)),
+                });
+            }
+
+            if (_clock.CurrentTime >= profile.StartTime && _clock.CurrentTime < profile.EndTime && _capacityActiveEmitted.Add(profile))
+            {
+                EmitEvent("RunwayCapacityChanged", new[]
+                {
+                    SimEventField.FromString("runway", _scenario.RunwayId),
+                    SimEventField.FromString("start", profile.StartTime.ToString(@"hh\:mm")),
+                    SimEventField.FromString("end", profile.EndTime.ToString(@"hh\:mm")),
+                    SimEventField.FromNumber("capacityPerHour", profile.CapacityPerHour),
+                    SimEventField.FromString("reason", profile.Reason),
+                });
+            }
+        }
+    }
+
+    private void ProcessRunwayClosures()
+    {
+        foreach (var closure in _scenario.RunwayClosures)
+        {
+            if (_clock.CurrentTime >= closure.StartTime && _clock.CurrentTime < closure.EndTime && _closureStartedEmitted.Add(closure))
+            {
+                EmitEvent("RunwayClosed", new[]
+                {
+                    SimEventField.FromString("runway", _scenario.RunwayId),
+                    SimEventField.FromString("start", closure.StartTime.ToString(@"hh\:mm")),
+                    SimEventField.FromString("end", closure.EndTime.ToString(@"hh\:mm")),
+                    SimEventField.FromString("reason", closure.Reason),
+                });
+            }
+
+            if (_clock.CurrentTime >= closure.StartTime && _clock.CurrentTime < closure.EndTime)
+            {
+                ApplyRunwayClosure(closure);
+            }
+
+            if (_clock.CurrentTime >= closure.EndTime)
+            {
+                if (_closureEndedEmitted.Add(closure))
+                {
+                    EmitEvent("RunwayReopened", new[]
+                    {
+                        SimEventField.FromString("runway", _scenario.RunwayId),
+                        SimEventField.FromString("closedFrom", closure.StartTime.ToString(@"hh\:mm")),
+                        SimEventField.FromString("closedUntil", closure.EndTime.ToString(@"hh\:mm")),
+                        SimEventField.FromString("reason", closure.Reason),
+                    });
+                }
+
+                if (_closureWaveEmitted.Add(closure))
+                {
+                    EmitRecoveryWave(closure);
+                }
+            }
+        }
+    }
+
+    private void ProcessGroundStops()
+    {
+        foreach (var groundStop in _scenario.GroundStops)
+        {
+            if (_clock.CurrentTime >= groundStop.StartTime && _clock.CurrentTime < groundStop.EndTime && _groundStopStartedEmitted.Add(groundStop))
+            {
+                EmitEvent("GroundStop", new[]
+                {
+                    SimEventField.FromString("origin", groundStop.Origin),
+                    SimEventField.FromString("start", groundStop.StartTime.ToString(@"hh\:mm")),
+                    SimEventField.FromString("end", groundStop.EndTime.ToString(@"hh\:mm")),
+                    SimEventField.FromNumber("delayMin", groundStop.DelayMinutes),
+                    SimEventField.FromString("reason", groundStop.Reason),
+                });
+            }
+
+            if (_clock.CurrentTime >= groundStop.StartTime && _clock.CurrentTime < groundStop.EndTime)
+            {
+                ApplyGroundStop(groundStop);
+            }
+
+            if (_clock.CurrentTime >= groundStop.EndTime && _groundStopEndedEmitted.Add(groundStop))
+            {
+                EmitEvent("GroundStopReleased", new[]
+                {
+                    SimEventField.FromString("origin", groundStop.Origin),
+                    SimEventField.FromString("endedAt", groundStop.EndTime.ToString(@"hh\:mm")),
+                    SimEventField.FromString("reason", groundStop.Reason),
+                });
+            }
+        }
+    }
+
+    private void ApplyRunwayClosure(RunwayClosureWindow closure)
+    {
+        foreach (var state in _rotationStates.Where(state => state.Phase == FlightPhase.Scheduled))
+        {
+            if (state.ActualArrivalTime < closure.StartTime || state.ActualArrivalTime > closure.EndTime)
+            {
+                continue;
+            }
+
+            var holdingMinutes = Math.Max(0, (int)Math.Ceiling((closure.EndTime - state.ActualArrivalTime).TotalMinutes));
+            if (holdingMinutes >= closure.DiversionAfterMinutes)
+            {
+                state.Phase = FlightPhase.Diverted;
+                EmitEvent("DivertedAway", new[]
+                {
+                    SimEventField.FromString("flight", state.Plan.ArrivalFlightNumber),
+                    SimEventField.FromString("aircraft", state.Plan.AircraftId),
+                    SimEventField.FromString("reason", closure.Reason),
+                    SimEventField.FromNumber("holdingMin", holdingMinutes),
+                    SimEventField.FromNumber("loss", Math.Max(1, state.PassengerCount) * 100),
+                });
+                continue;
+            }
+
+            var newDelay = Math.Max(state.CurrentArrivalDelayMinutes, (int)Math.Ceiling((closure.EndTime + TimeSpan.FromMinutes(5) - state.AssignedArrivalSlotTime).TotalMinutes));
+            if (newDelay <= state.CurrentArrivalDelayMinutes)
+            {
+                continue;
+            }
+
+            state.CurrentArrivalDelayMinutes = newDelay;
+            var holdKey = $"{closure.StartTime:hh\\:mm}-{closure.EndTime:hh\\:mm}:{state.Plan.ArrivalFlightNumber}";
+            if (_airborneHoldingEmitted.Add(holdKey))
+            {
+                EmitEvent("AirborneHolding", new[]
+                {
+                    SimEventField.FromString("flight", state.Plan.ArrivalFlightNumber),
+                    SimEventField.FromString("aircraft", state.Plan.AircraftId),
+                    SimEventField.FromString("reason", "RunwayClosed"),
+                    SimEventField.FromString("until", (closure.EndTime + TimeSpan.FromMinutes(5)).ToString(@"hh\:mm")),
+                    SimEventField.FromNumber("delayMin", state.CurrentArrivalDelayMinutes),
+                });
+            }
+        }
+    }
+
+    private void ApplyGroundStop(GroundStopWindow groundStop)
+    {
+        foreach (var state in _rotationStates.Where(state => state.Phase == FlightPhase.Scheduled && state.ActualArrivalTime >= groundStop.StartTime))
+        {
+            var flightPrefix = ExtractFlightPrefix(state.Plan.ArrivalFlightNumber);
+            if (!string.Equals(flightPrefix, groundStop.Origin, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var key = $"{groundStop.StartTime:hh\\:mm}-{groundStop.EndTime:hh\\:mm}:{state.Plan.ArrivalFlightNumber}";
+            if (!_groundStopApplied.Add(key))
+            {
+                continue;
+            }
+
+            state.CurrentArrivalDelayMinutes += groundStop.DelayMinutes;
+            EmitEvent("GroundStopDelayApplied", new[]
+            {
+                SimEventField.FromString("flight", state.Plan.ArrivalFlightNumber),
+                SimEventField.FromString("origin", groundStop.Origin),
+                SimEventField.FromNumber("delayMin", groundStop.DelayMinutes),
+                SimEventField.FromString("reason", groundStop.Reason),
+                SimEventField.FromString("newEta", state.ActualArrivalTime.ToString(@"hh\:mm")),
+            });
+        }
+    }
+
+    private void EmitDepartureClosureHold(FlightRotationState state)
+    {
+        if (!_departureClosureHoldEmitted.Add(state.Plan.DepartureFlightNumber))
+        {
+            return;
+        }
+
+        EmitEvent("TaxiHold", new[]
+        {
+            SimEventField.FromString("flight", state.Plan.DepartureFlightNumber),
+            SimEventField.FromString("aircraft", state.Plan.AircraftId),
+            SimEventField.FromString("reason", "RunwayClosed"),
+        });
+    }
+
+    private void EmitRecoveryWave(RunwayClosureWindow closure)
+    {
+        var affected = _rotationStates
+            .SelectMany(state => new[]
+            {
+                new { Flight = state.Plan.ArrivalFlightNumber, Slot = state.AssignedArrivalSlotTime, IsAffected = state.Phase != FlightPhase.Diverted && state.ActualArrivalTime >= closure.EndTime && state.CurrentArrivalDelayMinutes > 0 },
+                new { Flight = state.Plan.DepartureFlightNumber, Slot = _slotTable.GetAssignedSlot(state.Plan.DepartureFlightNumber) ?? state.Plan.DepartureSlotTime ?? state.AssignedArrivalSlotTime, IsAffected = state.Phase != FlightPhase.Departed && state.Phase != FlightPhase.Diverted && (_slotTable.GetAssignedSlot(state.Plan.DepartureFlightNumber) ?? state.Plan.DepartureSlotTime ?? TimeSpan.MaxValue) <= closure.EndTime },
+            })
+            .Where(item => item.IsAffected)
+            .OrderBy(item => item.Slot)
+            .ToArray();
+        if (affected.Length == 0)
+        {
+            return;
+        }
+
+        EmitEvent("RecoveryWave", new[]
+        {
+            SimEventField.FromString("runway", _scenario.RunwayId),
+            SimEventField.FromNumber("affectedFlights", affected.Length),
+            SimEventField.FromString("firstFlight", affected[0].Flight),
+            SimEventField.FromString("reason", closure.Reason),
+        });
     }
 
     private void DispatchQueuedBusTrips()
@@ -1414,12 +1662,33 @@ public sealed class M0Simulation
         return left > right ? left : right;
     }
 
+    private bool IsRunwayClosedAt(TimeSpan time)
+    {
+        return _scenario.RunwayClosures.Any(closure => time >= closure.StartTime && time < closure.EndTime);
+    }
+
+    private int CountAssignedSlots(TimeSpan startTime, TimeSpan endTime)
+    {
+        return _slotTable.GetAllAssignments().Count(assignment => assignment.SlotTime >= startTime && assignment.SlotTime < endTime);
+    }
+
+    private static string ExtractFlightPrefix(string flightNumber)
+    {
+        var letters = new string(flightNumber.TakeWhile(char.IsLetter).ToArray());
+        if (!string.IsNullOrWhiteSpace(letters))
+        {
+            return letters;
+        }
+
+        return flightNumber.Length >= 2 ? flightNumber[..2] : flightNumber;
+    }
+
     private BoardFlightSnapshot BuildArrivalSnapshot(FlightRotationState state)
     {
         var delayMinutes = state.CurrentArrivalDelayMinutes;
         var visualStatus = state.Phase == FlightPhase.Scheduled
             ? GetDelayVisualStatus(delayMinutes)
-            : BoardFlightVisualStatus.Done;
+            : state.Phase == FlightPhase.Diverted ? BoardFlightVisualStatus.Cancelled : BoardFlightVisualStatus.Done;
         var onboardWaitMinutes = GetCurrentOnboardWaitMinutes(state);
         var departureDelayMinutes = CalculateDepartureDelayMinutes(GetOperationalReadyForDepartureTime(state), _slotTable.GetAssignedSlot(state.Plan.DepartureFlightNumber));
         var delayPenalty = CalculateDelaySatisfactionPenalty(departureDelayMinutes);
@@ -1431,6 +1700,7 @@ public sealed class M0Simulation
         {
             FlightPhase.Scheduled when delayMinutes >= 15 => $"도착 지연 +{delayMinutes}m",
             FlightPhase.Scheduled when delayMinutes > 0 => $"도착 지연 +{delayMinutes}m",
+            FlightPhase.Diverted => "회항",
             FlightPhase.Landed when HasStandModel && string.IsNullOrWhiteSpace(state.CurrentStandId) => "게이트 대기",
             FlightPhase.Scheduled => "도착 예정",
             _ => "도착 완료",
@@ -2150,6 +2420,16 @@ public sealed class M0Simulation
             StandType.ContactDouble => "contact-double",
             StandType.Remote => "remote",
             _ => throw new ArgumentOutOfRangeException(nameof(standType), standType, "알 수 없는 스탠드 타입입니다."),
+        };
+    }
+
+    private static string FormatRecoveryProfile(RecoveryProfile recoveryProfile)
+    {
+        return recoveryProfile switch
+        {
+            RecoveryProfile.None => "none",
+            RecoveryProfile.Aggressive => "aggressive",
+            _ => throw new ArgumentOutOfRangeException(nameof(recoveryProfile), recoveryProfile, "알 수 없는 만회 프로필입니다."),
         };
     }
 

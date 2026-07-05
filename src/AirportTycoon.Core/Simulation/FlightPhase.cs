@@ -7,4 +7,5 @@ public enum FlightPhase
     TurnAround,
     ReadyForDeparture,
     Departed,
+    Diverted,
 }

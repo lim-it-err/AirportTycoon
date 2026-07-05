@@ -40,7 +40,24 @@ public static class ReplayScenarioLoader
                 ResolveRecoveryProfile(rotation))),
             dto.Stands.Select(stand => new StandDefinition(stand.StandId, ParseStandType(stand.Type))),
             aircraftTypes.Values,
-            dto.BusFleet is null ? null : new BusFleetDefinition(dto.BusFleet.Count, dto.BusFleet.RoundTripMinutes));
+            dto.BusFleet is null ? null : new BusFleetDefinition(dto.BusFleet.Count, dto.BusFleet.RoundTripMinutes),
+            dto.RunwayCapacityProfiles.Select(profile => new RunwayCapacityProfile(
+                ParseTime(profile.StartTime),
+                ParseTime(profile.EndTime),
+                profile.CapacityPerHour,
+                profile.ForecastLeadMinutes,
+                profile.Reason)),
+            dto.RunwayClosures.Select(closure => new RunwayClosureWindow(
+                ParseTime(closure.StartTime),
+                ParseTime(closure.EndTime),
+                closure.Reason,
+                closure.DiversionAfterMinutes)),
+            dto.GroundStops.Select(stop => new GroundStopWindow(
+                ParseTime(stop.StartTime),
+                ParseTime(stop.EndTime),
+                stop.Origin,
+                stop.DelayMinutes,
+                stop.Reason)));
     }
 
     private static void ValidateDto(ScenarioDto dto, string scenarioPath, IReadOnlyDictionary<string, AircraftTypeDefinition> aircraftTypes)
@@ -155,6 +172,21 @@ public static class ReplayScenarioLoader
             {
                 throw new InvalidOperationException($"시나리오 검증 실패({scenarioPath}): busFleet.roundTripMinutes 는 1 이상이어야 합니다.");
             }
+        }
+
+        foreach (var profile in dto.RunwayCapacityProfiles)
+        {
+            _ = new RunwayCapacityProfile(ParseTime(profile.StartTime), ParseTime(profile.EndTime), profile.CapacityPerHour, profile.ForecastLeadMinutes, profile.Reason);
+        }
+
+        foreach (var closure in dto.RunwayClosures)
+        {
+            _ = new RunwayClosureWindow(ParseTime(closure.StartTime), ParseTime(closure.EndTime), closure.Reason, closure.DiversionAfterMinutes);
+        }
+
+        foreach (var stop in dto.GroundStops)
+        {
+            _ = new GroundStopWindow(ParseTime(stop.StartTime), ParseTime(stop.EndTime), stop.Origin, stop.DelayMinutes, stop.Reason);
         }
     }
 
@@ -289,6 +321,12 @@ public static class ReplayScenarioLoader
         public BusFleetDto? BusFleet { get; set; }
 
         public List<RotationDto> Rotations { get; set; } = new();
+
+        public List<RunwayCapacityProfileDto> RunwayCapacityProfiles { get; set; } = new();
+
+        public List<RunwayClosureDto> RunwayClosures { get; set; } = new();
+
+        public List<GroundStopDto> GroundStops { get; set; } = new();
     }
 
     private sealed class StandDto
@@ -336,6 +374,43 @@ public static class ReplayScenarioLoader
         public string? AircraftType { get; set; }
 
         public string? RecoveryProfile { get; set; }
+    }
+
+    private sealed class RunwayCapacityProfileDto
+    {
+        public string StartTime { get; set; } = string.Empty;
+
+        public string EndTime { get; set; } = string.Empty;
+
+        public int CapacityPerHour { get; set; }
+
+        public int ForecastLeadMinutes { get; set; } = 30;
+
+        public string Reason { get; set; } = "Weather";
+    }
+
+    private sealed class RunwayClosureDto
+    {
+        public string StartTime { get; set; } = string.Empty;
+
+        public string EndTime { get; set; } = string.Empty;
+
+        public string Reason { get; set; } = "RunwayClosed";
+
+        public int DiversionAfterMinutes { get; set; } = 45;
+    }
+
+    private sealed class GroundStopDto
+    {
+        public string StartTime { get; set; } = string.Empty;
+
+        public string EndTime { get; set; } = string.Empty;
+
+        public string Origin { get; set; } = string.Empty;
+
+        public int DelayMinutes { get; set; }
+
+        public string Reason { get; set; } = "CapacityExceeded";
     }
 
     private sealed class AircraftTypesDto

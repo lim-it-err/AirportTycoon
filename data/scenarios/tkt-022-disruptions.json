@@ -1,0 +1,19 @@
+{
+  "scenarioId": "tkt-022-disruptions",
+  "runwayId": "RWY14R",
+  "startTime": "06:00",
+  "endTime": "08:00",
+  "runwayCapacityProfiles": [
+    { "startTime": "06:20", "endTime": "07:00", "capacityPerHour": 8, "forecastLeadMinutes": 20, "reason": "LowVisibility" }
+  ],
+  "runwayClosures": [
+    { "startTime": "06:25", "endTime": "06:45", "reason": "Drone", "diversionAfterMinutes": 45 }
+  ],
+  "groundStops": [
+    { "startTime": "06:10", "endTime": "06:25", "origin": "PUS", "delayMinutes": 15, "reason": "CapacityExceeded" }
+  ],
+  "rotations": [
+    { "rotationId": "ROT-DIS-001", "aircraftId": "HLDIS1", "arrivalFlightNumber": "PUS2201", "departureFlightNumber": "PUS2202", "arrivalSlotTime": "06:30", "departureSlotTime": "07:15", "minimumTurnaroundMinutes": 35 },
+    { "rotationId": "ROT-DIS-002", "aircraftId": "HLDIS2", "arrivalFlightNumber": "KE2201", "departureFlightNumber": "KE2202", "arrivalSlotTime": "06:40", "departureSlotTime": "07:25", "minimumTurnaroundMinutes": 35 }
+  ]
+}
