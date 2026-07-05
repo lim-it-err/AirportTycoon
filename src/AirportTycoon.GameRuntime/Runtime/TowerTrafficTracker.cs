@@ -12,12 +12,14 @@ public sealed class TowerTrafficTracker
     private readonly Dictionary<string, StandDefinition> _standsById;
     private readonly Dictionary<string, AircraftTypeDefinition> _aircraftTypesById;
     private readonly Dictionary<string, TowerTrack> _tracksByRotationId = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, BusTrack> _busTracksByTripId = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string?> _occupiedFlightByStandId = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, int> _penaltyByStandId = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, HoldState> _holdsByRotationId = new(StringComparer.OrdinalIgnoreCase);
     private readonly AirportRunwayLayout _activeRunway;
     private readonly string _arrivalHoldNodeId;
     private readonly string _departureHoldNodeId;
+    private readonly string? _busGateNodeId;
 
     public TowerTrafficTracker(AirportLayout layout, AirportScenario scenario)
     {
@@ -45,6 +47,7 @@ public sealed class TowerTrafficTracker
 
         _arrivalHoldNodeId = holdNodes[0].NodeId;
         _departureHoldNodeId = holdNodes.Length > 1 ? holdNodes[1].NodeId : holdNodes[0].NodeId;
+        _busGateNodeId = layout.Nodes.FirstOrDefault(node => node.Kind == AirportLayoutNodeKind.BusGate)?.NodeId;
 
         foreach (var stand in scenario.Stands)
         {
@@ -102,6 +105,18 @@ public sealed class TowerTrafficTracker
                 }
             }
         }
+
+        if (_scenario.BusFleet is null || _scenario.BusFleet.RoundTripMinutes <= 0)
+        {
+            return;
+        }
+
+        var progressDelta = (float)(deltaSeconds * speedMultiplier / _scenario.BusFleet.RoundTripMinutes);
+        foreach (var busTrack in _busTracksByTripId.Values)
+        {
+            busTrack.Progress = Math.Min(0.995f, busTrack.Progress + progressDelta);
+            busTrack.Position = SamplePath(busTrack.PathPoints, busTrack.Progress);
+        }
     }
 
     public TowerViewState BuildViewState()
@@ -119,7 +134,16 @@ public sealed class TowerTrafficTracker
                 _penaltyByStandId[stand.StandId]))
             .ToArray();
         var congestions = BuildCongestions();
-        return new TowerViewState(aircraft, stands, congestions);
+        var buses = _busTracksByTripId.Values
+            .Select(track => new TowerBusVisual(
+                track.TripId,
+                track.FlightNumber,
+                track.StandId,
+                track.Phase,
+                track.Position,
+                track.Progress))
+            .ToArray();
+        return new TowerViewState(aircraft, stands, congestions, buses);
     }
 
     private void ApplyEvent(SimEventRecord record)
@@ -131,6 +155,9 @@ public sealed class TowerTrafficTracker
                 break;
             case "TaxiHold":
                 HandleTaxiHold(record);
+                break;
+            case "BoardingHold":
+                HandleBoardingHold(record);
                 break;
             case "StandAssigned":
                 HandleStandAssigned(record);
@@ -146,6 +173,12 @@ public sealed class TowerTrafficTracker
                 break;
             case "AircraftDeparted":
                 HandleAircraftDeparted(record);
+                break;
+            case "BusDispatched":
+                HandleBusDispatched(record);
+                break;
+            case "BusReturned":
+                HandleBusReturned(record);
                 break;
         }
     }
@@ -168,6 +201,15 @@ public sealed class TowerTrafficTracker
         var rotation = GetRotation(flight);
         var track = EnsureTrack(rotation);
         track.DisplayFlightNumber = flight;
+
+        if (string.Equals(reason, "BusQueue", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(track.StandId))
+        {
+            track.WaitingReason = reason;
+            track.State = TowerTrackState.Parked;
+            track.IsAnimating = false;
+            return;
+        }
+
         track.WaitingReason = reason;
         track.State = TowerTrackState.Holding;
         track.IsAnimating = false;
@@ -176,6 +218,18 @@ public sealed class TowerTrafficTracker
             string.Equals(flight, rotation.ArrivalFlightNumber, StringComparison.OrdinalIgnoreCase) ? TowerHoldZone.Arrival : TowerHoldZone.Departure,
             reason,
             track);
+    }
+
+    private void HandleBoardingHold(SimEventRecord record)
+    {
+        var flight = GetField(record, "flight") ?? throw new InvalidOperationException("BoardingHold 이벤트에 flight 가 없습니다.");
+        var reason = GetField(record, "reason") ?? "UnknownHold";
+        var rotation = GetRotation(flight);
+        var track = EnsureTrack(rotation);
+        track.DisplayFlightNumber = rotation.DepartureFlightNumber;
+        track.WaitingReason = reason;
+        track.State = TowerTrackState.Parked;
+        track.IsAnimating = false;
     }
 
     private void HandleStandAssigned(SimEventRecord record)
@@ -254,6 +308,7 @@ public sealed class TowerTrafficTracker
         track.DisplayFlightNumber = rotation.ArrivalFlightNumber;
         track.PenaltyMinutes = ParseInt(GetField(record, "penaltyMin"));
         track.State = TowerTrackState.Parked;
+        track.WaitingReason = null;
     }
 
     private void HandleReadyForDeparture(SimEventRecord record)
@@ -269,6 +324,7 @@ public sealed class TowerTrafficTracker
         track.DisplayFlightNumber = rotation.DepartureFlightNumber;
         track.State = TowerTrackState.Parked;
         track.PenaltyMinutes = ParseInt(GetField(record, "penaltyMin"));
+        track.WaitingReason = null;
     }
 
     private void HandleAircraftDeparted(SimEventRecord record)
@@ -289,6 +345,53 @@ public sealed class TowerTrafficTracker
             ? _layout.GetStandNode(track.StandId).NodeId
             : track.CurrentNodeId ?? _activeRunway.ExitNodeId;
         StartAnimation(track, BuildRoute(startNodeId, _activeRunway.ThresholdNodeId), TowerTrackState.TaxiOut, TowerTrackState.Completed);
+    }
+
+    private void HandleBusDispatched(SimEventRecord record)
+    {
+        if (string.IsNullOrWhiteSpace(_busGateNodeId))
+        {
+            return;
+        }
+
+        var standId = GetField(record, "stand");
+        var tripId = BuildBusTripId(record);
+        if (string.IsNullOrWhiteSpace(standId) || string.IsNullOrWhiteSpace(tripId))
+        {
+            return;
+        }
+
+        var standNode = _layout.GetStandNode(standId);
+        IReadOnlyList<Vector2> pathPoints;
+        try
+        {
+            pathPoints = _layout.FindPathByKinds(_busGateNodeId, standNode.NodeId, AirportLayoutEdgeKind.BusRoad)
+                .Concat(_layout.FindPathByKinds(standNode.NodeId, _busGateNodeId, AirportLayoutEdgeKind.BusRoad).Skip(1))
+                .Select(nodeId => _layout.GetNode(nodeId).Position)
+                .ToArray();
+        }
+        catch (InvalidOperationException)
+        {
+            return;
+        }
+
+        _busTracksByTripId[tripId] = new BusTrack(
+            tripId,
+            GetField(record, "flight") ?? standId,
+            standId,
+            GetField(record, "phase") ?? "unknown",
+            pathPoints);
+    }
+
+    private void HandleBusReturned(SimEventRecord record)
+    {
+        var tripId = BuildBusTripId(record);
+        if (string.IsNullOrWhiteSpace(tripId))
+        {
+            return;
+        }
+
+        _busTracksByTripId.Remove(tripId);
     }
 
     private FlightRotationPlan GetRotation(string flightNumber)
@@ -358,11 +461,13 @@ public sealed class TowerTrafficTracker
         }
 
         var flight = track.DisplayFlightNumber;
+        var isWaiting = track.State == TowerTrackState.Holding || !string.IsNullOrWhiteSpace(track.WaitingReason);
         var status = track.State switch
         {
             TowerTrackState.Holding => BoardFlightVisualStatus.Waiting,
             TowerTrackState.TaxiIn or TowerTrackState.TaxiOut => BoardFlightVisualStatus.Active,
             TowerTrackState.Completed => BoardFlightVisualStatus.Done,
+            _ when isWaiting => BoardFlightVisualStatus.Waiting,
             _ => GetDelayStatus(track.DelayMinutes, track.PenaltyMinutes),
         };
 
@@ -383,7 +488,7 @@ public sealed class TowerTrafficTracker
             track.CurrentPosition,
             status,
             track.SizeClass,
-            track.State == TowerTrackState.Holding,
+            isWaiting,
             track.State == TowerTrackState.Parked,
             track.State == TowerTrackState.TaxiOut,
             track.WaitingReason,
@@ -490,6 +595,19 @@ public sealed class TowerTrafficTracker
         return int.TryParse(value, out var parsed) ? parsed : 0;
     }
 
+    private static string? BuildBusTripId(SimEventRecord record)
+    {
+        var rotationId = GetField(record, "rotationId");
+        var phase = GetField(record, "phase");
+        var tripIndex = GetField(record, "tripIndex");
+        if (string.IsNullOrWhiteSpace(rotationId) || string.IsNullOrWhiteSpace(phase) || string.IsNullOrWhiteSpace(tripIndex))
+        {
+            return null;
+        }
+
+        return $"{rotationId}:{phase}:{tripIndex}";
+    }
+
     private sealed class TowerTrack
     {
         public TowerTrack(FlightRotationPlan plan, AircraftSizeClass sizeClass, Vector2 currentPosition, string currentNodeId)
@@ -551,6 +669,33 @@ public sealed class TowerTrafficTracker
         public string Reason { get; }
 
         public TowerTrack Track { get; }
+
+        public Vector2 Position { get; set; }
+    }
+
+    private sealed class BusTrack
+    {
+        public BusTrack(string tripId, string flightNumber, string standId, string phase, IReadOnlyList<Vector2> pathPoints)
+        {
+            TripId = tripId;
+            FlightNumber = flightNumber;
+            StandId = standId;
+            Phase = phase;
+            PathPoints = pathPoints;
+            Position = pathPoints[0];
+        }
+
+        public string TripId { get; }
+
+        public string FlightNumber { get; }
+
+        public string StandId { get; }
+
+        public string Phase { get; }
+
+        public IReadOnlyList<Vector2> PathPoints { get; }
+
+        public float Progress { get; set; }
 
         public Vector2 Position { get; set; }
     }

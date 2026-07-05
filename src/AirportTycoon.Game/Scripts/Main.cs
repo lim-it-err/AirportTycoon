@@ -37,7 +37,10 @@ public partial class Main : Control
     private Label _slotValueLabel = null!;
     private Label _linkValueLabel = null!;
     private Label _waitingValueLabel = null!;
+    private Label _passengerValueLabel = null!;
+    private Label _satisfactionValueLabel = null!;
     private Label _previewValueLabel = null!;
+    private Label _fleetStatusLabel = null!;
     private PanelContainer _dragTooltipPanel = null!;
     private Label _dragTooltipLabel = null!;
 
@@ -95,7 +98,10 @@ public partial class Main : Control
         _slotValueLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox/SlotValueLabel");
         _linkValueLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox/LinkValueLabel");
         _waitingValueLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox/WaitingValueLabel");
+        _passengerValueLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox/PassengerValueLabel");
+        _satisfactionValueLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox/SatisfactionValueLabel");
         _previewValueLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox/PreviewValueLabel");
+        _fleetStatusLabel = GetNode<Label>("FleetStatusLabel");
         _dragTooltipPanel = GetNode<PanelContainer>("DragTooltipPanel");
         _dragTooltipLabel = GetNode<Label>("DragTooltipPanel/DragTooltipLabel");
 
@@ -129,7 +135,8 @@ public partial class Main : Control
         _slotBoard.StandDragReleased += CommitStandDragIfPossible;
         _towerView.FlightSelected += SelectFlight;
 
-        _metricsLabel.Text = "OTP --   만족 --   평판 --";
+        _metricsLabel.Text = "OTP --   만족 --   평판 대기";
+        _fleetStatusLabel.Text = "🚌 함대 없음";
         _captureBoardPath = System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_CAPTURE_BOARD");
         _captureTowerPath = System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_CAPTURE_TOWER");
         _captureAdvanceMinutes = ParseCaptureMinutes(System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_CAPTURE_SIM_MINUTES"));
@@ -449,7 +456,7 @@ public partial class Main : Control
         }
 
         _slotBoard.SetBoardState(_boardSnapshot, _selectedFlightNumber, _dragFlightNumber, _dragSlotTime, _dragStandId, _dragRejectionReason, _slotPreviews, _standPreviews);
-        _towerView.SetTowerState(_towerLayout, _towerTracker?.BuildViewState(), _selectedFlightNumber);
+        _towerView.SetTowerState(_towerLayout, _towerTracker?.BuildViewState(), _boardSnapshot, _selectedFlightNumber);
         RefreshBoardZoomButtons();
         RefreshDetailPanel();
     }
@@ -468,6 +475,8 @@ public partial class Main : Control
             _slotValueLabel.Text = "-";
             _linkValueLabel.Text = "-";
             _waitingValueLabel.Text = "-";
+            _passengerValueLabel.Text = "-";
+            _satisfactionValueLabel.Text = "-";
             _previewValueLabel.Text = "보드에서 드래그를 시작하면 영향 편 델타가 여기에 표시됩니다.";
             return;
         }
@@ -478,13 +487,51 @@ public partial class Main : Control
         _statusValueLabel.Text = selectedFlight.StatusText;
         _aircraftValueLabel.Text = selectedFlight.AircraftId;
         _slotValueLabel.Text = $"{selectedFlight.SlotTime:hh\\:mm} ({selectedFlight.RunwayId})";
-        _linkValueLabel.Text = $"{selectedFlight.LinkedFlightNumber} / 기체 {selectedFlight.AircraftId}";
+        _linkValueLabel.Text = BuildLinkSummary(selectedFlight);
         _waitingValueLabel.Text = selectedFlight.WaitingReason is null
             ? "-"
             : selectedFlight.ExpectedWaitMinutes.HasValue
                 ? $"{selectedFlight.WaitingReason}, 예상 {selectedFlight.ExpectedWaitMinutes.Value}분"
                 : $"{selectedFlight.WaitingReason}, 예상치 없음";
+        _passengerValueLabel.Text = BuildPassengerSummary(selectedFlight);
+        _satisfactionValueLabel.Text = BuildSatisfactionSummary(selectedFlight);
         _previewValueLabel.Text = BuildPreviewSummary(selectedFlight.FlightNumber);
+    }
+
+    private static string BuildLinkSummary(BoardFlightSnapshot selectedFlight)
+    {
+        var standText = string.IsNullOrWhiteSpace(selectedFlight.CurrentStandId)
+            ? "미배정"
+            : selectedFlight.CurrentStandType.HasValue
+                ? $"{selectedFlight.CurrentStandId} ({FormatStandType(selectedFlight.CurrentStandType.Value)})"
+                : selectedFlight.CurrentStandId;
+        return $"{selectedFlight.LinkedFlightNumber} / 기체 {selectedFlight.AircraftId} / 스탠드 {standText}";
+    }
+
+    private static string BuildPassengerSummary(BoardFlightSnapshot selectedFlight)
+    {
+        if (selectedFlight.PassengerCount <= 0)
+        {
+            return "승객 데이터 없음";
+        }
+
+        var phaseText = selectedFlight.PassengerPhase.HasValue
+            ? FormatPassengerPhase(selectedFlight.PassengerPhase.Value)
+            : "미집계";
+        var onboardWaitText = selectedFlight.OnboardWaitMinutes > 0
+            ? $" / 기내대기 {selectedFlight.OnboardWaitMinutes}분"
+            : string.Empty;
+        return $"{selectedFlight.PassengerCount}명 / {phaseText}{onboardWaitText}";
+    }
+
+    private static string BuildSatisfactionSummary(BoardFlightSnapshot selectedFlight)
+    {
+        if (selectedFlight.PassengerCount <= 0)
+        {
+            return "승객 데이터 없음";
+        }
+
+        return $"점수 {selectedFlight.SatisfactionScore} / 지연 -{selectedFlight.DelayPenalty} / 버스 -{selectedFlight.RemotePenalty} / 기내대기 -{selectedFlight.OnboardWaitPenalty}";
     }
 
     private string BuildPreviewSummary(string selectedFlightNumber)
@@ -628,6 +675,37 @@ public partial class Main : Control
         _oneXButton.SetPressedNoSignal(!_session.IsPaused && _session.CurrentSpeed == SimulationSpeed.OneX);
         _fourXButton.SetPressedNoSignal(!_session.IsPaused && _session.CurrentSpeed == SimulationSpeed.FourX);
         _sixteenXButton.SetPressedNoSignal(!_session.IsPaused && _session.CurrentSpeed == SimulationSpeed.SixteenX);
+        _metricsLabel.Text = BuildMetricsText();
+        _fleetStatusLabel.Text = BuildFleetStatusText();
+    }
+
+    private string BuildMetricsText()
+    {
+        if (_boardSnapshot is null || _boardSnapshot.Flights.Count == 0)
+        {
+            return "OTP --   만족 --   평판 대기";
+        }
+
+        var departures = _boardSnapshot.Flights.Where(flight => flight.OperationType == RunwayOperationType.Departure).ToArray();
+        if (departures.Length == 0)
+        {
+            return "OTP --   만족 --   평판 대기";
+        }
+
+        var onTimeCount = departures.Count(flight => flight.DelayMinutes <= 0);
+        var otp = (int)Math.Round(onTimeCount * 100.0d / departures.Length, MidpointRounding.AwayFromZero);
+        var averageSatisfaction = (int)Math.Round(departures.Average(flight => flight.SatisfactionScore), MidpointRounding.AwayFromZero);
+        return $"OTP {otp}%   만족 {averageSatisfaction}   평판 대기";
+    }
+
+    private string BuildFleetStatusText()
+    {
+        if (_boardSnapshot?.BusFleet is null)
+        {
+            return "🚌 함대 없음";
+        }
+
+        return $"🚌 {_boardSnapshot.BusFleet.ActiveBuses}/{_boardSnapshot.BusFleet.FleetCount} 운행중 · 대기 큐 {_boardSnapshot.BusFleet.QueuedTrips}편";
     }
 
     private void ClearDragState(bool clearTooltip = true)
@@ -840,6 +918,30 @@ public partial class Main : Control
         }
 
         return $"{(int)remaining.TotalHours:00}:{remaining.Minutes:00}";
+    }
+
+    private static string FormatPassengerPhase(PassengerPhase phase)
+    {
+        return phase switch
+        {
+            PassengerPhase.OnboardArrival => "도착 기내",
+            PassengerPhase.Deplaning => "하기 중",
+            PassengerPhase.Turnaround => "터미널 대기",
+            PassengerPhase.Boarding => "탑승 중",
+            PassengerPhase.Departed => "출발 완료",
+            _ => "미상",
+        };
+    }
+
+    private static string FormatStandType(StandType standType)
+    {
+        return standType switch
+        {
+            StandType.ContactSingle => "일반",
+            StandType.ContactDouble => "대형기",
+            StandType.Remote => "버스",
+            _ => "미상",
+        };
     }
 
     private void OnBoardScrollChanged(double value)

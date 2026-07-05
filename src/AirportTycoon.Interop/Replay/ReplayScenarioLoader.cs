@@ -35,9 +35,11 @@ public static class ReplayScenarioLoader
                 string.IsNullOrWhiteSpace(rotation.LateInboundTriggerTime) ? null : ParseTime(rotation.LateInboundTriggerTime),
                 rotation.LateInboundDelayMinutes,
                 rotation.LateInboundReason,
+                rotation.LoadFactor ?? 0.85d,
                 rotation.AircraftType)),
             dto.Stands.Select(stand => new StandDefinition(stand.StandId, ParseStandType(stand.Type))),
-            aircraftTypes.Values);
+            aircraftTypes.Values,
+            dto.BusFleet is null ? null : new BusFleetDefinition(dto.BusFleet.Count, dto.BusFleet.RoundTripMinutes));
     }
 
     private static void ValidateDto(ScenarioDto dto, string scenarioPath, IReadOnlyDictionary<string, AircraftTypeDefinition> aircraftTypes)
@@ -100,6 +102,11 @@ public static class ReplayScenarioLoader
                 throw new InvalidOperationException($"시나리오 검증 실패({scenarioPath}): 존재하지 않는 aircraftType 참조입니다: {rotation.AircraftType}");
             }
 
+            if (rotation.LoadFactor.HasValue && (rotation.LoadFactor.Value < 0.0d || rotation.LoadFactor.Value > 1.0d))
+            {
+                throw new InvalidOperationException($"시나리오 검증 실패({scenarioPath}): loadFactor 범위를 벗어났습니다: {rotation.RotationId}");
+            }
+
             if (!seenRotationIds.Add(rotation.RotationId))
             {
                 throw new InvalidOperationException($"시나리오 검증 실패({scenarioPath}): 중복 rotationId 입니다: {rotation.RotationId}");
@@ -128,6 +135,19 @@ public static class ReplayScenarioLoader
                 {
                     throw new InvalidOperationException($"시나리오 검증 실패({scenarioPath}): departureSlotTime 이 시나리오 종료 시각을 넘습니다: {rotation.DepartureFlightNumber}");
                 }
+            }
+        }
+
+        if (dto.BusFleet is not null)
+        {
+            if (dto.BusFleet.Count < 1)
+            {
+                throw new InvalidOperationException($"시나리오 검증 실패({scenarioPath}): busFleet.count 는 1 이상이어야 합니다.");
+            }
+
+            if (dto.BusFleet.RoundTripMinutes < 1)
+            {
+                throw new InvalidOperationException($"시나리오 검증 실패({scenarioPath}): busFleet.roundTripMinutes 는 1 이상이어야 합니다.");
             }
         }
     }
@@ -230,6 +250,8 @@ public static class ReplayScenarioLoader
 
         public List<StandDto> Stands { get; set; } = new();
 
+        public BusFleetDto? BusFleet { get; set; }
+
         public List<RotationDto> Rotations { get; set; } = new();
     }
 
@@ -238,6 +260,13 @@ public static class ReplayScenarioLoader
         public string StandId { get; set; } = string.Empty;
 
         public string Type { get; set; } = string.Empty;
+    }
+
+    private sealed class BusFleetDto
+    {
+        public int Count { get; set; }
+
+        public int RoundTripMinutes { get; set; }
     }
 
     private sealed class RotationDto
@@ -265,6 +294,8 @@ public static class ReplayScenarioLoader
         public int LateInboundDelayMinutes { get; set; }
 
         public string? LateInboundReason { get; set; }
+
+        public double? LoadFactor { get; set; }
 
         public string? AircraftType { get; set; }
     }

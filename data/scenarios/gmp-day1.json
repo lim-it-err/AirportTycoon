@@ -3,11 +3,15 @@
   "runwayId": "RWY14R",
   "startTime": "06:00",
   "endTime": "23:00",
+  "busFleet": { "count": 3, "roundTripMinutes": 8 },
   "stands": [
     { "standId": "G1", "type": "contact-single" },
     { "standId": "G2", "type": "contact-single" },
+    { "standId": "G4", "type": "contact-single" },
+    { "standId": "G5", "type": "contact-single" },
     { "standId": "G3", "type": "contact-double" },
-    { "standId": "R1", "type": "remote" }
+    { "standId": "R1", "type": "remote" },
+    { "standId": "R2", "type": "remote" }
   ],
   "rotations": [
     { "rotationId": "ROT-GMP-001", "aircraftId": "HL8311", "aircraftType": "B738", "arrivalFlightNumber": "KE1201", "departureFlightNumber": "KE1202", "arrivalSlotTime": "06:00", "departureSlotTime": "06:45", "minimumTurnaroundMinutes": 35, "randomArrivalDelayMaxMinutes": 6 },

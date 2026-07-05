@@ -12,7 +12,11 @@ public sealed class BoardStandSnapshot
         TimeSpan? occupiedFromTime,
         TimeSpan? occupiedUntilTime,
         float occupancyProgress,
-        int penaltyMinutes)
+        int penaltyMinutes,
+        int waitingPassengerCount,
+        PassengerPhase? passengerPhase,
+        bool hasBusQueue,
+        bool hasOverlapForecast = false)
     {
         StandId = standId ?? throw new ArgumentNullException(nameof(standId));
         StandType = standType;
@@ -24,6 +28,10 @@ public sealed class BoardStandSnapshot
         OccupiedUntilTime = occupiedUntilTime;
         OccupancyProgress = occupancyProgress;
         PenaltyMinutes = penaltyMinutes;
+        WaitingPassengerCount = waitingPassengerCount;
+        PassengerPhase = passengerPhase;
+        HasBusQueue = hasBusQueue;
+        HasOverlapForecast = hasOverlapForecast;
     }
 
     public string StandId { get; }
@@ -45,6 +53,14 @@ public sealed class BoardStandSnapshot
     public float OccupancyProgress { get; }
 
     public int PenaltyMinutes { get; }
+
+    public int WaitingPassengerCount { get; }
+
+    public PassengerPhase? PassengerPhase { get; }
+
+    public bool HasBusQueue { get; }
+
+    public bool HasOverlapForecast { get; }
 
     public bool IsOccupied => !string.IsNullOrWhiteSpace(DepartureFlightNumber);
 }

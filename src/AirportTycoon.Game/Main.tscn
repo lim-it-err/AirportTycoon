@@ -260,6 +260,24 @@ layout_mode = 2
 text = "-"
 autowrap_mode = 3
 
+[node name="PassengerLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox"]
+layout_mode = 2
+text = "승객"
+
+[node name="PassengerValueLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox"]
+layout_mode = 2
+text = "-"
+autowrap_mode = 3
+
+[node name="SatisfactionLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox"]
+layout_mode = 2
+text = "만족도"
+
+[node name="SatisfactionValueLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox"]
+layout_mode = 2
+text = "-"
+autowrap_mode = 3
+
 [node name="PreviewLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox"]
 layout_mode = 2
 text = "재배정 프리뷰"
@@ -296,3 +314,17 @@ offset_top = -36.0
 offset_right = 204.0
 offset_bottom = -12.0
 text = "v0.0.0"
+
+[node name="FleetStatusLabel" type="Label" parent="."]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = 462.0
+offset_top = -40.0
+offset_right = 780.0
+offset_bottom = -14.0
+text = "🚌 --/-- 운행중 · 대기 큐 --편"
+horizontal_alignment = 2

@@ -15,6 +15,7 @@ public sealed class FlightRotationPlan
         TimeSpan? lateInboundTriggerTime = null,
         int lateInboundDelayMinutes = 0,
         string? lateInboundReason = null,
+        double loadFactor = 0.85d,
         string? aircraftTypeId = null)
     {
         if (string.IsNullOrWhiteSpace(rotationId))
@@ -57,6 +58,11 @@ public sealed class FlightRotationPlan
             throw new ArgumentOutOfRangeException(nameof(lateInboundDelayMinutes), "late inbound 지연 분은 0 이상이어야 합니다.");
         }
 
+        if (loadFactor is < 0.0d or > 1.0d)
+        {
+            throw new ArgumentOutOfRangeException(nameof(loadFactor), "탑승률은 0.0 이상 1.0 이하여야 합니다.");
+        }
+
         RotationId = rotationId;
         AircraftId = aircraftId;
         ArrivalFlightNumber = arrivalFlightNumber;
@@ -69,6 +75,7 @@ public sealed class FlightRotationPlan
         LateInboundTriggerTime = lateInboundTriggerTime;
         LateInboundDelayMinutes = lateInboundDelayMinutes;
         LateInboundReason = string.IsNullOrWhiteSpace(lateInboundReason) ? "LateInbound" : lateInboundReason;
+        LoadFactor = loadFactor;
         AircraftTypeId = string.IsNullOrWhiteSpace(aircraftTypeId) ? null : aircraftTypeId;
     }
 
@@ -95,6 +102,8 @@ public sealed class FlightRotationPlan
     public int LateInboundDelayMinutes { get; }
 
     public string LateInboundReason { get; }
+
+    public double LoadFactor { get; }
 
     public string? AircraftTypeId { get; }
 }

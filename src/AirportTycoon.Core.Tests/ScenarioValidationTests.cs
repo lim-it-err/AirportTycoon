@@ -22,12 +22,14 @@ public sealed class ScenarioValidationTests
         simulation.Run(SimulationSpeed.SixteenX);
 
         Assert.Equal(20, scenario.Rotations.Count);
-        Assert.InRange(sink.Records.Count, 200, 210);
+        Assert.InRange(sink.Records.Count, 350, 365);
         Assert.Contains(sink.Records, record => record.Type == "SimulationFinished");
         Assert.Contains(sink.Records, record => record.Type == "DelayInjected");
         Assert.Contains(sink.Records, record => record.Type == "TurnAroundWarning");
         Assert.Contains(sink.Records, record => record.Type == "StandAssigned");
         Assert.Contains(sink.Records, record => record.Type == "StandReleased");
+        Assert.Contains(sink.Records, record => record.Type == "PassengerPhaseChanged");
+        Assert.Contains(sink.Records, record => record.Type == "SatisfactionChanged");
     }
 
     [Fact]
@@ -194,6 +196,52 @@ public sealed class ScenarioValidationTests
 
         var exception = Assert.Throws<InvalidOperationException>(() => ReplayScenarioLoader.Load(path));
         Assert.Contains("중복 standId", exception.Message);
+    }
+
+    [Fact]
+    public void InvalidLoadFactorIsRejectedWithClearMessage()
+    {
+        var path = WriteTempScenario("""
+        {
+          "scenarioId": "invalid-load-factor",
+          "runwayId": "RWY14R",
+          "startTime": "06:00",
+          "endTime": "08:00",
+          "rotations": [
+            {
+              "rotationId": "ROT-001",
+              "aircraftId": "HL0001",
+              "arrivalFlightNumber": "AT0001",
+              "departureFlightNumber": "AT0002",
+              "arrivalSlotTime": "06:30",
+              "departureSlotTime": "07:10",
+              "minimumTurnaroundMinutes": 35,
+              "loadFactor": 1.2
+            }
+          ]
+        }
+        """);
+
+        var exception = Assert.Throws<InvalidOperationException>(() => ReplayScenarioLoader.Load(path));
+        Assert.Contains("loadFactor 범위를 벗어났습니다", exception.Message);
+    }
+
+    [Fact]
+    public void InvalidBusFleetCountIsRejectedWithClearMessage()
+    {
+        var path = WriteTempScenario("""
+        {
+          "scenarioId": "invalid-bus-fleet",
+          "runwayId": "RWY14R",
+          "startTime": "06:00",
+          "endTime": "08:00",
+          "busFleet": { "count": 0, "roundTripMinutes": 8 },
+          "rotations": []
+        }
+        """);
+
+        var exception = Assert.Throws<InvalidOperationException>(() => ReplayScenarioLoader.Load(path));
+        Assert.Contains("busFleet.count 는 1 이상", exception.Message);
     }
 
     private static string WriteTempScenario(string json)

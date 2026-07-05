@@ -16,7 +16,16 @@ public sealed class BoardFlightSnapshot
         bool isLocked,
         string statusText,
         string? waitingReason,
-        int? expectedWaitMinutes)
+        int? expectedWaitMinutes,
+        int passengerCount,
+        PassengerPhase? passengerPhase,
+        string? currentStandId,
+        StandType? currentStandType,
+        int onboardWaitMinutes,
+        int satisfactionScore,
+        int delayPenalty,
+        int onboardWaitPenalty,
+        int remotePenalty)
     {
         RotationId = rotationId ?? throw new ArgumentNullException(nameof(rotationId));
         AircraftId = aircraftId ?? throw new ArgumentNullException(nameof(aircraftId));
@@ -32,6 +41,15 @@ public sealed class BoardFlightSnapshot
         StatusText = statusText ?? throw new ArgumentNullException(nameof(statusText));
         WaitingReason = waitingReason;
         ExpectedWaitMinutes = expectedWaitMinutes;
+        PassengerCount = passengerCount;
+        PassengerPhase = passengerPhase;
+        CurrentStandId = currentStandId;
+        CurrentStandType = currentStandType;
+        OnboardWaitMinutes = onboardWaitMinutes;
+        SatisfactionScore = satisfactionScore;
+        DelayPenalty = delayPenalty;
+        OnboardWaitPenalty = onboardWaitPenalty;
+        RemotePenalty = remotePenalty;
     }
 
     public string RotationId { get; }
@@ -61,4 +79,22 @@ public sealed class BoardFlightSnapshot
     public string? WaitingReason { get; }
 
     public int? ExpectedWaitMinutes { get; }
+
+    public int PassengerCount { get; }
+
+    public PassengerPhase? PassengerPhase { get; }
+
+    public string? CurrentStandId { get; }
+
+    public StandType? CurrentStandType { get; }
+
+    public int OnboardWaitMinutes { get; }
+
+    public int SatisfactionScore { get; }
+
+    public int DelayPenalty { get; }
+
+    public int OnboardWaitPenalty { get; }
+
+    public int RemotePenalty { get; }
 }

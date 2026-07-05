@@ -10,10 +10,16 @@
     { "nodeId": "HP-DEP", "x": 620, "y": 540, "kind": "holdPoint" },
     { "nodeId": "TX-A", "x": 920, "y": 540, "kind": "taxi" },
     { "nodeId": "TX-B", "x": 1120, "y": 600, "kind": "taxi" },
+    { "nodeId": "BUS-GATE", "x": 1460, "y": 472, "kind": "busGate" },
+    { "nodeId": "BUS-R1-A", "x": 1518, "y": 620, "kind": "taxi" },
+    { "nodeId": "BUS-R1-B", "x": 1606, "y": 706, "kind": "taxi" },
     { "nodeId": "STAND-G1", "x": 1330, "y": 600, "kind": "stand" },
     { "nodeId": "STAND-G2", "x": 1450, "y": 600, "kind": "stand" },
     { "nodeId": "STAND-G3", "x": 1570, "y": 600, "kind": "stand" },
-    { "nodeId": "STAND-R1", "x": 1680, "y": 760, "kind": "stand" }
+    { "nodeId": "STAND-G4", "x": 1690, "y": 600, "kind": "stand" },
+    { "nodeId": "STAND-G5", "x": 1810, "y": 600, "kind": "stand" },
+    { "nodeId": "STAND-R1", "x": 1680, "y": 760, "kind": "stand" },
+    { "nodeId": "STAND-R2", "x": 1810, "y": 840, "kind": "stand" }
   ],
   "edges": [
     { "from": "RW14R-THR", "to": "RW14R-EXIT", "kind": "runway" },
@@ -24,9 +30,16 @@
     { "from": "TX-B", "to": "STAND-G1", "kind": "taxiway" },
     { "from": "TX-B", "to": "STAND-G2", "kind": "taxiway" },
     { "from": "TX-B", "to": "STAND-G3", "kind": "taxiway" },
+    { "from": "TX-B", "to": "STAND-G4", "kind": "taxiway" },
+    { "from": "TX-B", "to": "STAND-G5", "kind": "taxiway" },
     { "from": "TX-B", "to": "STAND-R1", "kind": "taxiway" },
+    { "from": "TX-B", "to": "STAND-R2", "kind": "taxiway" },
     { "from": "TX-A", "to": "HP-DEP", "kind": "taxiway" },
-    { "from": "HP-DEP", "to": "RW14R-THR", "kind": "taxiway" }
+    { "from": "HP-DEP", "to": "RW14R-THR", "kind": "taxiway" },
+    { "from": "BUS-GATE", "to": "BUS-R1-A", "kind": "busroad" },
+    { "from": "BUS-R1-A", "to": "BUS-R1-B", "kind": "busroad" },
+    { "from": "BUS-R1-B", "to": "STAND-R1", "kind": "busroad" },
+    { "from": "BUS-R1-B", "to": "STAND-R2", "kind": "busroad" }
   ],
   "runways": [
     { "runwayId": "RWY14R", "thresholdNode": "RW14R-THR", "exitNode": "RW14R-EXIT", "active": true },
@@ -36,6 +49,9 @@
     "G1": "STAND-G1",
     "G2": "STAND-G2",
     "G3": "STAND-G3",
-    "R1": "STAND-R1"
+    "G4": "STAND-G4",
+    "G5": "STAND-G5",
+    "R1": "STAND-R1",
+    "R2": "STAND-R2"
   }
 }

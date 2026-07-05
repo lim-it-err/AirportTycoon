@@ -75,7 +75,29 @@ public sealed class AirportLayout
             return new[] { fromNodeId };
         }
 
-        var adjacency = BuildAdjacency();
+        var adjacency = BuildAdjacency(Edges);
+        return FindPathCore(fromNodeId, toNodeId, adjacency);
+    }
+
+    public IReadOnlyList<string> FindPathByKinds(string fromNodeId, string toNodeId, params AirportLayoutEdgeKind[] allowedKinds)
+    {
+        if (allowedKinds is null || allowedKinds.Length == 0)
+        {
+            throw new ArgumentException("허용 엣지는 최소 1개 이상이어야 합니다.", nameof(allowedKinds));
+        }
+
+        if (string.Equals(fromNodeId, toNodeId, StringComparison.OrdinalIgnoreCase))
+        {
+            return new[] { fromNodeId };
+        }
+
+        var allowed = new HashSet<AirportLayoutEdgeKind>(allowedKinds);
+        var adjacency = BuildAdjacency(Edges.Where(edge => allowed.Contains(edge.Kind)));
+        return FindPathCore(fromNodeId, toNodeId, adjacency);
+    }
+
+    private static IReadOnlyList<string> FindPathCore(string fromNodeId, string toNodeId, IReadOnlyDictionary<string, List<string>> adjacency)
+    {
         var queue = new Queue<string>();
         var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var parents = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
@@ -112,10 +134,10 @@ public sealed class AirportLayout
         throw new InvalidOperationException($"레이아웃 경로를 찾지 못했습니다: {fromNodeId} -> {toNodeId}");
     }
 
-    private Dictionary<string, List<string>> BuildAdjacency()
+    private Dictionary<string, List<string>> BuildAdjacency(IEnumerable<AirportLayoutEdge> edges)
     {
         var adjacency = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
-        foreach (var edge in Edges)
+        foreach (var edge in edges)
         {
             if (!adjacency.TryGetValue(edge.FromNodeId, out var from))
             {

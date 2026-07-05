@@ -124,7 +124,7 @@ public sealed class Tkt015SimulationTests
     }
 
     [Fact]
-    public void TaxiHoldFlightCanStillBeAssignedToAnotherStand()
+    public void PlannedFallbackStandAvoidsFalseTaxiHoldWhenAlternateStandIsAvailable()
     {
         var scenario = new AirportScenario(
             "taxi-hold-stand-reassign",
@@ -150,12 +150,10 @@ public sealed class Tkt015SimulationTests
         var simulation = new M0Simulation(new ManualSimClock(scenario.StartTime), new SeededRng(23), scenario, sink);
 
         simulation.AdvanceBy(TimeSpan.FromMinutes(6));
-        var result = simulation.ReassignStand("AT2112", "R1");
         var snapshot = simulation.GetBoardSnapshot();
 
-        Assert.True(result.Applied);
-        Assert.Contains(sink.JsonLines, line => line.Contains("\"type\":\"TaxiHold\"") && line.Contains("\"flight\":\"AT2111\"") && line.Contains("\"reason\":\"NoGateAvailable\""));
         Assert.Contains(snapshot.StandAllocations, allocation => allocation.StandId == "R1" && allocation.DepartureFlightNumber == "AT2112" && allocation.IsLocked);
+        Assert.DoesNotContain(sink.JsonLines, line => line.Contains("\"type\":\"TaxiHold\"") && line.Contains("\"flight\":\"AT2111\"") && line.Contains("\"reason\":\"NoGateAvailable\""));
         Assert.DoesNotContain(snapshot.WaitingFlights, flight => flight.ArrivalFlightNumber == "AT2111");
     }
 

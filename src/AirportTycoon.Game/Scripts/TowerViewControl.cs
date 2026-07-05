@@ -12,6 +12,7 @@ public partial class TowerViewControl : Control
     private readonly List<StandHit> _standHits = new();
     private AirportLayout? _layout;
     private TowerViewState? _state;
+    private BoardSnapshot? _boardSnapshot;
     private string? _selectedFlightNumber;
     private int _zoomIndex;
     private Vector2 _panOffset = Vector2.Zero;
@@ -21,10 +22,11 @@ public partial class TowerViewControl : Control
 
     public event Action<string>? FlightSelected;
 
-    public void SetTowerState(AirportLayout? layout, TowerViewState? state, string? selectedFlightNumber)
+    public void SetTowerState(AirportLayout? layout, TowerViewState? state, BoardSnapshot? boardSnapshot, string? selectedFlightNumber)
     {
         _layout = layout;
         _state = state;
+        _boardSnapshot = boardSnapshot;
         _selectedFlightNumber = selectedFlightNumber;
         QueueRedraw();
     }
@@ -100,6 +102,8 @@ public partial class TowerViewControl : Control
         DrawRunways();
         DrawTerminalSilhouette();
         DrawStands();
+        DrawBuses();
+        DrawPassengerClusters();
         DrawAircraft();
         DrawViewHud();
     }
@@ -132,6 +136,13 @@ public partial class TowerViewControl : Control
             var from = Transform(_layout.GetNode(edge.FromNodeId).Position);
             var to = Transform(_layout.GetNode(edge.ToNodeId).Position);
             DrawLine(from, to, new Color("#294157"), 10.0f);
+        }
+
+        foreach (var edge in _layout.Edges.Where(edge => edge.Kind == AirportLayoutEdgeKind.BusRoad))
+        {
+            var from = Transform(_layout.GetNode(edge.FromNodeId).Position);
+            var to = Transform(_layout.GetNode(edge.ToNodeId).Position);
+            DrawDashedLine(from, to, new Color(0.70f, 0.74f, 0.78f, 0.72f), 3.0f, 12.0f, 8.0f);
         }
     }
 
@@ -175,26 +186,51 @@ public partial class TowerViewControl : Control
 
     private void DrawTerminalSilhouette()
     {
-        if (_state is null)
+        if (_state is null || _boardSnapshot is null)
         {
             return;
         }
 
-        var contactStands = _state.Stands
+        var contactStandVisuals = _state.Stands
             .Where(stand => stand.StandType != StandType.Remote)
-            .Select(stand => Transform(stand.Position))
+            .OrderBy(stand => stand.Position.X)
             .ToArray();
-        if (contactStands.Length == 0)
+        if (contactStandVisuals.Length == 0)
         {
             return;
         }
 
-        var minX = contactStands.Min(point => point.X) - 74.0f;
-        var maxX = contactStands.Max(point => point.X) + 74.0f;
-        var topY = contactStands.Min(point => point.Y) - 88.0f;
-        var bottomY = contactStands.Min(point => point.Y) - 18.0f;
-        DrawRect(new Rect2(minX, topY, maxX - minX, bottomY - topY), new Color("#1B2637"));
-        DrawString(ThemeDB.FallbackFont, new Vector2(minX + 18.0f, topY + 28.0f), "GMP TERMINAL", HorizontalAlignment.Left, -1, 12, new Color("#7D8EA8"));
+        var contactStandCenters = contactStandVisuals.Select(stand => Transform(stand.Position)).ToArray();
+        var minX = contactStandCenters.Min(point => point.X) - 78.0f;
+        var maxX = contactStandCenters.Max(point => point.X) + 78.0f;
+        var topY = contactStandCenters.Min(point => point.Y) - 126.0f;
+        var bottomY = contactStandCenters.Min(point => point.Y) - 18.0f;
+        var terminalRect = new Rect2(minX, topY, maxX - minX, bottomY - topY);
+        DrawRect(terminalRect, new Color("#1B2637"));
+        DrawString(ThemeDB.FallbackFont, new Vector2(terminalRect.Position.X + 12.0f, terminalRect.Position.Y + 17.0f), "GMP TERMINAL", HorizontalAlignment.Left, terminalRect.Size.X - 24.0f, 12, new Color("#7D8EA8"));
+
+        var zoneTop = terminalRect.Position.Y + 24.0f;
+        var zoneHeight = terminalRect.Size.Y - 34.0f;
+        var labelBandHeight = 22.0f;
+        var dotAreaTopPadding = 29.0f;
+        var zoneWidth = terminalRect.Size.X / contactStandVisuals.Length;
+        for (var index = 0; index < contactStandVisuals.Length; index++)
+        {
+            var stand = contactStandVisuals[index];
+            var boardStand = _boardSnapshot.Stands.FirstOrDefault(item => string.Equals(item.StandId, stand.StandId, StringComparison.OrdinalIgnoreCase));
+            var waitingPassengerCount = boardStand?.WaitingPassengerCount ?? 0;
+            var zoneRect = new Rect2(terminalRect.Position.X + zoneWidth * index, zoneTop, zoneWidth - 4.0f, zoneHeight);
+            var labelBandRect = new Rect2(zoneRect.Position, new Vector2(zoneRect.Size.X, labelBandHeight));
+            var dotAreaRect = new Rect2(zoneRect.Position.X + 6.0f, zoneRect.Position.Y + dotAreaTopPadding, Math.Max(0.0f, zoneRect.Size.X - 12.0f), Math.Max(0.0f, zoneRect.Size.Y - dotAreaTopPadding - 5.0f));
+            DrawRect(zoneRect, GetHeatColor(waitingPassengerCount));
+            DrawRect(labelBandRect, new Color(0.03f, 0.05f, 0.08f, 0.34f));
+            DrawString(ThemeDB.FallbackFont, new Vector2(labelBandRect.Position.X + 6.0f, labelBandRect.Position.Y + 15.0f), $"{stand.StandId} {waitingPassengerCount}명", HorizontalAlignment.Left, labelBandRect.Size.X - 12.0f, 10, new Color("#DCE6F5"));
+
+            if (boardStand is not null && waitingPassengerCount > 0)
+            {
+                DrawPassengerDots(dotAreaRect, waitingPassengerCount, boardStand.PassengerPhase, isRemote: false);
+            }
+        }
     }
 
     private void DrawStands()
@@ -206,6 +242,7 @@ public partial class TowerViewControl : Control
 
         foreach (var stand in _state.Stands)
         {
+            var boardStand = _boardSnapshot?.Stands.FirstOrDefault(item => string.Equals(item.StandId, stand.StandId, StringComparison.OrdinalIgnoreCase));
             var center = Transform(stand.Position);
             var rect = new Rect2(center.X - 36.0f, center.Y - 18.0f, 72.0f, 36.0f);
             var fill = string.IsNullOrWhiteSpace(stand.OccupiedFlightNumber)
@@ -220,15 +257,20 @@ public partial class TowerViewControl : Control
 
             var label = stand.StandType switch
             {
-                StandType.ContactDouble => $"{stand.StandId} ⊫",
-                StandType.Remote => $"{stand.StandId} 🚌",
-                _ => stand.StandId,
+                StandType.ContactDouble => $"{stand.StandId} ⊫ 대형기",
+                StandType.Remote => $"{stand.StandId} 🚌 버스",
+                _ => $"{stand.StandId} 일반",
             };
             DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 6.0f, rect.Position.Y + 13.0f), label, HorizontalAlignment.Left, rect.Size.X - 12.0f, 11, new Color("#9FB2CE"));
 
             if (!string.IsNullOrWhiteSpace(stand.OccupiedFlightNumber))
             {
                 DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 6.0f, rect.Position.Y + 28.0f), stand.OccupiedFlightNumber, HorizontalAlignment.Left, rect.Size.X - 12.0f, 10, new Color("#DCE6F5"));
+            }
+
+            if (boardStand?.HasBusQueue == true)
+            {
+                DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X - 10.0f, rect.Position.Y - 12.0f), "⏸ BusQueue", HorizontalAlignment.Left, 96.0f, 10, new Color("#F7D693"));
             }
 
             if (stand.PenaltyMinutes > 0)
@@ -240,6 +282,47 @@ public partial class TowerViewControl : Control
         }
     }
 
+    private void DrawBuses()
+    {
+        if (_state is null)
+        {
+            return;
+        }
+
+        foreach (var bus in _state.Buses)
+        {
+            var center = Transform(bus.Position);
+            var rect = new Rect2(center.X - 12.0f, center.Y - 7.0f, 24.0f, 14.0f);
+            var color = string.Equals(bus.Phase, "boarding", StringComparison.OrdinalIgnoreCase)
+                ? new Color("#E5A93D")
+                : new Color("#9DB4C8");
+            DrawRect(rect, new Color(0.06f, 0.08f, 0.11f, 0.86f));
+            DrawRect(rect, color, false, 1.4f);
+            DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 4.0f, rect.Position.Y + 11.0f), "🚌", HorizontalAlignment.Left, 16.0f, 10, color);
+        }
+    }
+
+    private void DrawPassengerClusters()
+    {
+        if (_state is null || _boardSnapshot is null)
+        {
+            return;
+        }
+
+        foreach (var stand in _state.Stands.Where(stand => stand.StandType == StandType.Remote))
+        {
+            var boardStand = _boardSnapshot.Stands.FirstOrDefault(item => string.Equals(item.StandId, stand.StandId, StringComparison.OrdinalIgnoreCase));
+            if (boardStand is null || boardStand.WaitingPassengerCount <= 0)
+            {
+                continue;
+            }
+
+            var anchor = Transform(stand.Position) + new Vector2(-54.0f, -32.0f);
+            var dotAreaRect = new Rect2(anchor, new Vector2(64.0f, 36.0f));
+            DrawPassengerDots(dotAreaRect, boardStand.WaitingPassengerCount, boardStand.PassengerPhase, isRemote: true);
+        }
+    }
+
     private void DrawAircraft()
     {
         if (_state is null)
@@ -247,8 +330,12 @@ public partial class TowerViewControl : Control
             return;
         }
 
+        var waitingLabelRects = new List<Rect2>();
+        var onboardWaits = BuildOnboardWaitVisuals().ToArray();
+        var collapseOnboardWaits = ShouldCollapseOnboardWaits(onboardWaits);
         foreach (var aircraft in _state.Aircraft)
         {
+            var flightSnapshot = GetFlightSnapshot(aircraft);
             var center = Transform(aircraft.Position);
             var size = aircraft.SizeClass == AircraftSizeClass.Wide ? new Vector2(16.0f, 12.0f) : new Vector2(12.0f, 9.0f);
             var bodyColor = GetStatusColor(aircraft.VisualStatus);
@@ -266,22 +353,42 @@ public partial class TowerViewControl : Control
                 DrawString(ThemeDB.FallbackFont, center + new Vector2(-6.0f, -16.0f), "🔒", HorizontalAlignment.Left, -1, 12, new Color("#DCE6F5"));
             }
 
-            var labelRect = new Rect2(center.X - 54.0f, center.Y + 14.0f, 108.0f, aircraft.IsHolding ? 34.0f : 18.0f);
+            var waitText = ResolveWaitText(aircraft, flightSnapshot);
+            var labelRect = new Rect2(center.X - 54.0f, center.Y + 14.0f, 108.0f, waitText is not null ? 34.0f : 18.0f);
+            if (waitText is not null)
+            {
+                labelRect = ResolveWaitingLabelRect(labelRect, waitingLabelRects);
+                waitingLabelRects.Add(labelRect);
+            }
+
             DrawRect(labelRect, new Color(0.04f, 0.06f, 0.10f, 0.82f));
             DrawRect(labelRect, selected ? new Color("#DCE6F5") : new Color("#24314A"), false, selected ? 1.8f : 1.0f);
             DrawString(ThemeDB.FallbackFont, new Vector2(labelRect.Position.X + 6.0f, labelRect.Position.Y + 13.0f), aircraft.DisplayFlightNumber, HorizontalAlignment.Left, labelRect.Size.X - 12.0f, 11, GetStatusTextColor(aircraft.VisualStatus));
 
-            if (aircraft.IsHolding && !string.IsNullOrWhiteSpace(aircraft.WaitingReason))
+            if (waitText is not null)
             {
-                DrawString(ThemeDB.FallbackFont, new Vector2(labelRect.Position.X + 6.0f, labelRect.Position.Y + 28.0f), $"⏸ {aircraft.WaitingReason}", HorizontalAlignment.Left, labelRect.Size.X - 12.0f, 10, new Color("#E5A93D"));
+                DrawString(ThemeDB.FallbackFont, new Vector2(labelRect.Position.X + 6.0f, labelRect.Position.Y + 28.0f), $"⏸ {waitText}", HorizontalAlignment.Left, labelRect.Size.X - 12.0f, 10, new Color("#E5A93D"));
             }
 
-            if (aircraft.PenaltyMinutes > 0 && !aircraft.IsHolding)
+            if (aircraft.PenaltyMinutes > 0 && waitText is null)
             {
                 DrawPenaltyBadge(new Rect2(labelRect.End.X - 38.0f, labelRect.Position.Y - 10.0f, 36.0f, 16.0f), $"+{aircraft.PenaltyMinutes}m");
             }
 
+            if (flightSnapshot is not null &&
+                string.Equals(flightSnapshot.WaitingReason, "게이트 대기", StringComparison.OrdinalIgnoreCase) &&
+                flightSnapshot.OnboardWaitMinutes > 0 &&
+                !collapseOnboardWaits)
+            {
+                DrawOnboardWaitBadge(center, flightSnapshot.PassengerCount, flightSnapshot.OnboardWaitMinutes);
+            }
+
             _aircraftHits.Add(new AircraftHit(labelRect.Grow(6.0f), aircraft.DisplayFlightNumber));
+        }
+
+        if (collapseOnboardWaits)
+        {
+            DrawOnboardWaitSummary(onboardWaits);
         }
     }
 
@@ -297,6 +404,131 @@ public partial class TowerViewControl : Control
         DrawRect(rect, new Color("#4A3616"));
         DrawRect(rect, new Color("#D7A43A"), false, 1.2f);
         DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 4.0f, rect.Position.Y + 12.0f), text, HorizontalAlignment.Left, rect.Size.X - 8.0f, 10, new Color("#F7D693"));
+    }
+
+    private void DrawOnboardWaitBadge(Vector2 center, int passengerCount, int onboardWaitMinutes)
+    {
+        var rect = new Rect2(center.X - 34.0f, center.Y - 46.0f, 68.0f, 24.0f);
+        DrawRect(rect, new Color(0.31f, 0.09f, 0.09f, 0.92f));
+        DrawRect(rect, new Color("#F09090"), false, 1.2f);
+        DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 4.0f, rect.Position.Y + 11.0f), $"👥 {Math.Max(0, passengerCount)}명", HorizontalAlignment.Left, rect.Size.X - 8.0f, 10, new Color("#F9D1D1"));
+        DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 4.0f, rect.Position.Y + 21.0f), $"{onboardWaitMinutes}분 대기", HorizontalAlignment.Left, rect.Size.X - 8.0f, 9, new Color("#F9D1D1"));
+    }
+
+    private void DrawOnboardWaitSummary(IReadOnlyList<OnboardWaitVisual> waits)
+    {
+        if (waits.Count == 0)
+        {
+            return;
+        }
+
+        var totalPassengers = waits.Sum(wait => wait.PassengerCount);
+        var maxWaitMinutes = waits.Max(wait => wait.OnboardWaitMinutes);
+        var minX = waits.Min(wait => wait.Center.X);
+        var minY = waits.Min(wait => wait.Center.Y);
+        var rect = new Rect2(minX - 24.0f, minY - 62.0f, 118.0f, 32.0f);
+        DrawRect(rect, new Color(0.31f, 0.09f, 0.09f, 0.94f));
+        DrawRect(rect, new Color("#F09090"), false, 1.4f);
+        DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 7.0f, rect.Position.Y + 13.0f), $"✈{waits.Count} · {totalPassengers}명 대기", HorizontalAlignment.Left, rect.Size.X - 14.0f, 11, new Color("#F9D1D1"));
+        DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 7.0f, rect.Position.Y + 27.0f), $"최대 {maxWaitMinutes}분 · 라벨 접힘", HorizontalAlignment.Left, rect.Size.X - 14.0f, 9, new Color("#F9D1D1"));
+
+        foreach (var wait in waits)
+        {
+            DrawLine(rect.End with { Y = rect.Position.Y + rect.Size.Y * 0.5f }, wait.Center + new Vector2(0.0f, -12.0f), new Color(0.94f, 0.56f, 0.56f, 0.58f), 1.0f);
+        }
+    }
+
+    private OnboardWaitVisual[] BuildOnboardWaitVisuals()
+    {
+        if (_state is null)
+        {
+            return Array.Empty<OnboardWaitVisual>();
+        }
+
+        return _state.Aircraft
+            .Select(aircraft => new { Aircraft = aircraft, Snapshot = GetFlightSnapshot(aircraft) })
+            .Where(item => item.Snapshot is not null &&
+                           string.Equals(item.Snapshot.WaitingReason, "게이트 대기", StringComparison.OrdinalIgnoreCase) &&
+                           item.Snapshot.OnboardWaitMinutes > 0)
+            .Select(item => new OnboardWaitVisual(
+                Transform(item.Aircraft.Position),
+                Math.Max(0, item.Snapshot!.PassengerCount),
+                item.Snapshot.OnboardWaitMinutes))
+            .ToArray();
+    }
+
+    private static bool ShouldCollapseOnboardWaits(IReadOnlyList<OnboardWaitVisual> waits)
+    {
+        if (waits.Count < 2)
+        {
+            return false;
+        }
+
+        for (var left = 0; left < waits.Count; left++)
+        {
+            for (var right = left + 1; right < waits.Count; right++)
+            {
+                if (waits[left].Center.DistanceTo(waits[right].Center) < 112.0f)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private void DrawPassengerDots(Rect2 area, int passengerCount, PassengerPhase? phase, bool isRemote)
+    {
+        var dotCount = Math.Clamp((int)Math.Ceiling(passengerCount / 10.0d), 1, 24);
+        var columns = Math.Max(1, Math.Min(6, (int)Math.Floor(area.Size.X / 8.0f)));
+        var pulse = (float)((Time.GetTicksMsec() % 1200L) / 1200.0d);
+        for (var index = 0; index < dotCount; index++)
+        {
+            var column = index % columns;
+            var row = index / columns;
+            var drift = phase == PassengerPhase.Boarding
+                ? pulse * (isRemote ? 26.0f : 14.0f)
+                : 0.0f;
+            var point = area.Position + new Vector2(column * 8.0f + drift + 2.0f, row * 8.0f + (column % 2 == 0 ? 0.0f : 2.0f) + 2.0f);
+            if (point.X > area.End.X - 2.0f || point.Y > area.End.Y - 2.0f)
+            {
+                continue;
+            }
+
+            DrawCircle(point, 2.5f, isRemote ? new Color("#E5A93D") : new Color("#6BC7D7"));
+        }
+    }
+
+    private static Color GetHeatColor(int waitingPassengerCount)
+    {
+        return waitingPassengerCount switch
+        {
+            >= 140 => new Color(0.82f, 0.28f, 0.28f, 0.34f),
+            >= 70 => new Color(0.90f, 0.66f, 0.24f, 0.26f),
+            > 0 => new Color(0.22f, 0.63f, 0.82f, 0.18f),
+            _ => new Color(0.0f, 0.0f, 0.0f, 0.0f),
+        };
+    }
+
+    private void DrawDashedLine(Vector2 from, Vector2 to, Color color, float width, float dashLength, float gapLength)
+    {
+        var direction = to - from;
+        var length = direction.Length();
+        if (length <= 0.01f)
+        {
+            return;
+        }
+
+        var normal = direction / length;
+        var drawn = 0.0f;
+        while (drawn < length)
+        {
+            var dashStart = from + normal * drawn;
+            var dashEnd = from + normal * Math.Min(length, drawn + dashLength);
+            DrawLine(dashStart, dashEnd, color, width);
+            drawn += dashLength + gapLength;
+        }
     }
 
     private void DrawAircraftGlyph(Vector2 center, Vector2 size, Color bodyColor, float opacity)
@@ -336,6 +568,41 @@ public partial class TowerViewControl : Control
         DrawPolyline(tail.Append(tail[0]).ToArray(), outline, 1.0f);
         DrawColoredPolygon(fuselage, bodyColor);
         DrawPolyline(fuselage.Append(fuselage[0]).ToArray(), outline, 1.3f);
+    }
+
+    private BoardFlightSnapshot? GetFlightSnapshot(TowerAircraftVisual aircraft)
+    {
+        return _boardSnapshot?.Flights.FirstOrDefault(item =>
+            string.Equals(item.FlightNumber, aircraft.DisplayFlightNumber, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(item.FlightNumber, aircraft.ArrivalFlightNumber, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(item.FlightNumber, aircraft.DepartureFlightNumber, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string? ResolveWaitText(TowerAircraftVisual aircraft, BoardFlightSnapshot? flightSnapshot)
+    {
+        if (!string.IsNullOrWhiteSpace(aircraft.WaitingReason))
+        {
+            return aircraft.WaitingReason;
+        }
+
+        return flightSnapshot?.WaitingReason;
+    }
+
+    private static Rect2 ResolveWaitingLabelRect(Rect2 baseRect, IReadOnlyList<Rect2> existingRects)
+    {
+        var candidate = baseRect;
+        for (var attempt = 0; attempt < 6; attempt++)
+        {
+            if (existingRects.All(rect => !rect.Intersects(candidate)))
+            {
+                return candidate;
+            }
+
+            var horizontalOffset = attempt % 2 == 0 ? 42.0f : -42.0f;
+            candidate = new Rect2(baseRect.Position + new Vector2(horizontalOffset, 16.0f * (attempt + 1)), baseRect.Size);
+        }
+
+        return candidate;
     }
 
     private void DrawCenteredText(string text)
@@ -414,4 +681,6 @@ public partial class TowerViewControl : Control
     private sealed record AircraftHit(Rect2 Rect, string FlightNumber);
 
     private sealed record StandHit(Rect2 Rect, string? FlightNumber);
+
+    private sealed record OnboardWaitVisual(Vector2 Center, int PassengerCount, int OnboardWaitMinutes);
 }

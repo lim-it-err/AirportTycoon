@@ -13,7 +13,12 @@ public sealed class BoardStandAllocationSnapshot
         TimeSpan occupiedUntilTime,
         float occupancyProgress,
         int penaltyMinutes,
-        bool isLocked)
+        bool isLocked,
+        int passengerCount,
+        int waitingPassengerCount,
+        PassengerPhase? passengerPhase,
+        bool hasBusQueue,
+        bool hasOverlapForecast = false)
     {
         StandId = standId ?? throw new ArgumentNullException(nameof(standId));
         StandType = standType;
@@ -26,6 +31,11 @@ public sealed class BoardStandAllocationSnapshot
         OccupancyProgress = occupancyProgress;
         PenaltyMinutes = penaltyMinutes;
         IsLocked = isLocked;
+        PassengerCount = passengerCount;
+        WaitingPassengerCount = waitingPassengerCount;
+        PassengerPhase = passengerPhase;
+        HasBusQueue = hasBusQueue;
+        HasOverlapForecast = hasOverlapForecast;
     }
 
     public string StandId { get; }
@@ -49,4 +59,14 @@ public sealed class BoardStandAllocationSnapshot
     public int PenaltyMinutes { get; }
 
     public bool IsLocked { get; }
+
+    public int PassengerCount { get; }
+
+    public int WaitingPassengerCount { get; }
+
+    public PassengerPhase? PassengerPhase { get; }
+
+    public bool HasBusQueue { get; }
+
+    public bool HasOverlapForecast { get; }
 }

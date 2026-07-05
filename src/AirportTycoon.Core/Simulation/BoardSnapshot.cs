@@ -11,7 +11,8 @@ public sealed class BoardSnapshot
         IEnumerable<BoardFlightSnapshot> flights,
         IEnumerable<BoardStandSnapshot>? stands = null,
         IEnumerable<BoardStandAllocationSnapshot>? standAllocations = null,
-        IEnumerable<BoardWaitingFlightSnapshot>? waitingFlights = null)
+        IEnumerable<BoardWaitingFlightSnapshot>? waitingFlights = null,
+        BoardBusFleetSnapshot? busFleet = null)
     {
         ScenarioId = scenarioId ?? throw new ArgumentNullException(nameof(scenarioId));
         RunwayId = runwayId ?? throw new ArgumentNullException(nameof(runwayId));
@@ -22,6 +23,7 @@ public sealed class BoardSnapshot
         Stands = (stands ?? Array.Empty<BoardStandSnapshot>()).ToArray();
         StandAllocations = (standAllocations ?? Array.Empty<BoardStandAllocationSnapshot>()).ToArray();
         WaitingFlights = (waitingFlights ?? Array.Empty<BoardWaitingFlightSnapshot>()).ToArray();
+        BusFleet = busFleet;
     }
 
     public string ScenarioId { get; }
@@ -41,4 +43,6 @@ public sealed class BoardSnapshot
     public IReadOnlyList<BoardStandAllocationSnapshot> StandAllocations { get; }
 
     public IReadOnlyList<BoardWaitingFlightSnapshot> WaitingFlights { get; }
+
+    public BoardBusFleetSnapshot? BusFleet { get; }
 }

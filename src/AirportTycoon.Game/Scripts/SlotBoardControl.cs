@@ -6,7 +6,7 @@ namespace AirportTycoon.Game.Scripts;
 
 public partial class SlotBoardControl : Control
 {
-    private const float LeftLabelWidth = 112.0f;
+    private const float LeftLabelWidth = 148.0f;
     private const float HeaderHeight = 36.0f;
     private const float RunwayRowHeight = 92.0f;
     private const float WaitingTrayHeight = 60.0f;
@@ -325,7 +325,8 @@ public partial class SlotBoardControl : Control
             var rect = new Rect2(trayX, top + 8.0f + (waitIndex * 24.0f), LeftLabelWidth - 16.0f, 22.0f);
             DrawRect(rect, new Color("#3A2E14"));
             DrawRect(rect, IsSelected(waitingFlight.ArrivalFlightNumber, waitingFlight.DepartureFlightNumber) ? new Color("#D6E4F8") : new Color("#E5A93D"), false, 1.5f);
-            DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 6.0f, rect.Position.Y + 15.0f), $"⏸ {waitingFlight.ArrivalFlightNumber}", HorizontalAlignment.Left, rect.Size.X - 12.0f, 10, new Color("#F7D693"));
+            DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 6.0f, rect.Position.Y + 11.0f), $"⏸ {waitingFlight.ArrivalFlightNumber}", HorizontalAlignment.Left, rect.Size.X - 12.0f, 10, new Color("#F7D693"));
+            DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 6.0f, rect.Position.Y + 20.0f), $"👥 {waitingFlight.PassengerCount} / {waitingFlight.OnboardWaitMinutes}분", HorizontalAlignment.Left, rect.Size.X - 12.0f, 9, new Color("#F7D693"));
             _blockHits.Add(new BlockHit(waitingFlight.ArrivalFlightNumber, rect, false, DragKind.WaitingTray));
             waitIndex++;
         }
@@ -347,9 +348,9 @@ public partial class SlotBoardControl : Control
 
             var label = stand.StandType switch
             {
-                StandType.ContactDouble => $"GATE {stand.StandId} ⊫",
-                StandType.Remote => $"RMT {stand.StandId} 🚌",
-                _ => $"GATE {stand.StandId}",
+                StandType.ContactDouble => $"GATE {stand.StandId} ⊫ 대형기",
+                StandType.Remote => $"RMT {stand.StandId} 🚌 버스",
+                _ => $"GATE {stand.StandId} 일반",
             };
             DrawString(ThemeDB.FallbackFont, new Vector2(12.0f, top + 22.0f), label, HorizontalAlignment.Left, LeftLabelWidth - 24.0f, 12, new Color("#C9D4E5"));
         }
@@ -518,6 +519,12 @@ public partial class SlotBoardControl : Control
                 DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 6.0f, rect.Position.Y + 16.0f), label, HorizontalAlignment.Left, labelWidth, 11, GetFlightTextColor(flight.VisualStatus));
             }
 
+            if (drawLabel &&
+                string.Equals(flight.WaitingReason, "BusQueue", StringComparison.OrdinalIgnoreCase))
+            {
+                DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 6.0f, rect.Position.Y + 22.0f), "⏸ BusQueue", HorizontalAlignment.Left, rect.Size.X - 12.0f, 9, new Color("#F7D693"));
+            }
+
             if (badgeRect.HasValue && !drawCompactLabel)
             {
                 DrawRect(badgeRect.Value, new Color(0.0f, 0.0f, 0.0f, 0.28f));
@@ -552,6 +559,11 @@ public partial class SlotBoardControl : Control
                     ? allocation.PenaltyMinutes > 0 ? BoardFlightVisualStatus.Delay : BoardFlightVisualStatus.Active
                     : BoardFlightVisualStatus.OnTime;
                 DrawRect(rect, GetFlightColor(visualStatus));
+                if (allocation.HasOverlapForecast)
+                {
+                    DrawOverlapStripe(rect);
+                }
+
                 DrawRect(rect, IsSelected(allocation.ArrivalFlightNumber, allocation.DepartureFlightNumber) ? new Color("#D6E4F8") : new Color(0, 0, 0, 0), false, IsSelected(allocation.ArrivalFlightNumber, allocation.DepartureFlightNumber) ? 2.0f : 0.0f);
 
                 if (allocation.IsLocked)
@@ -580,6 +592,16 @@ public partial class SlotBoardControl : Control
                     DrawRect(rect, new Color("#E5A93D"), false, 2.0f);
                 }
 
+                if (allocation.HasBusQueue)
+                {
+                    DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 4.0f, rect.Position.Y - 6.0f), "⏸ BusQueue", HorizontalAlignment.Left, rect.Size.X - 8.0f, 9, new Color("#F7D693"));
+                }
+
+                if (allocation.HasOverlapForecast && _zoom != BoardZoomLevel.SixHours)
+                {
+                    DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 4.0f, rect.Position.Y + 23.0f), "겹침 경고", HorizontalAlignment.Left, rect.Size.X - 8.0f, 9, new Color("#F09090"));
+                }
+
                 _blockHits.Add(new BlockHit(allocation.DepartureFlightNumber, rect, allocation.IsLocked, DragKind.Stand));
             }
         }
@@ -604,6 +626,17 @@ public partial class SlotBoardControl : Control
             var text = $"{(affected.DelayDeltaMinutes > 0 ? "+" : string.Empty)}{affected.DelayDeltaMinutes}m";
             DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X, rect.Position.Y - 6.0f), text, HorizontalAlignment.Left, rect.Size.X, 10, new Color("#E5A93D"));
         }
+    }
+
+    private void DrawOverlapStripe(Rect2 rect)
+    {
+        var color = new Color(0.94f, 0.20f, 0.20f, 0.62f);
+        for (var x = rect.Position.X - rect.Size.Y; x < rect.End.X; x += 10.0f)
+        {
+            DrawLine(new Vector2(x, rect.End.Y), new Vector2(x + rect.Size.Y, rect.Position.Y), color, 2.0f);
+        }
+
+        DrawRect(rect, new Color("#E05252"), false, 2.0f);
     }
 
     private Rect2 GetRunwayBlockRect(BoardFlightSnapshot flight)
@@ -834,9 +867,9 @@ public partial class SlotBoardControl : Control
             DrawRect(new Rect2(stickyLeft, top, LeftLabelWidth, StandRowHeight), new Color("#10192A"));
             var label = stand.StandType switch
             {
-                StandType.ContactDouble => $"GATE {stand.StandId} ⊫",
-                StandType.Remote => $"RMT {stand.StandId} 🚌",
-                _ => $"GATE {stand.StandId}",
+                StandType.ContactDouble => $"GATE {stand.StandId} ⊫ 대형기",
+                StandType.Remote => $"RMT {stand.StandId} 🚌 버스",
+                _ => $"GATE {stand.StandId} 일반",
             };
             DrawString(ThemeDB.FallbackFont, new Vector2(stickyLeft + 12.0f, top + 22.0f), label, HorizontalAlignment.Left, LeftLabelWidth - 24.0f, 12, new Color("#C9D4E5"));
         }

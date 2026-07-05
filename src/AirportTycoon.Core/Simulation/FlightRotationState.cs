@@ -2,11 +2,12 @@ namespace AirportTycoon.Core.Simulation;
 
 internal sealed class FlightRotationState
 {
-    public FlightRotationState(FlightRotationPlan plan, int resolvedArrivalDelayMinutes)
+    public FlightRotationState(FlightRotationPlan plan, int resolvedArrivalDelayMinutes, int passengerCount)
     {
         Plan = plan ?? throw new ArgumentNullException(nameof(plan));
         CurrentArrivalDelayMinutes = resolvedArrivalDelayMinutes;
         AssignedArrivalSlotTime = plan.ArrivalSlotTime;
+        PassengerCount = passengerCount;
         Phase = FlightPhase.Scheduled;
     }
 
@@ -25,6 +26,32 @@ internal sealed class FlightRotationState
     public bool LateInboundInjected { get; set; }
 
     public bool NoGateAvailableHoldEmitted { get; set; }
+
+    public int PassengerCount { get; }
+
+    public PassengerPhase? PassengerPhase { get; set; }
+
+    public TimeSpan? PassengerWaitStartedAt { get; set; }
+
+    public int AccumulatedOnboardWaitMinutes { get; set; }
+
+    public bool SatisfactionEmitted { get; set; }
+
+    public int RequiredDeplaningBusTrips { get; set; }
+
+    public int CompletedDeplaningBusTrips { get; set; }
+
+    public bool DeplaningBusTripsQueued { get; set; }
+
+    public TimeSpan? DeplaningBusCompletedAt { get; set; }
+
+    public int RequiredBoardingBusTrips { get; set; }
+
+    public int CompletedBoardingBusTrips { get; set; }
+
+    public bool BoardingBusTripsQueued { get; set; }
+
+    public TimeSpan? BoardingBusCompletedAt { get; set; }
 
     public string? PreferredStandId { get; set; }
 
