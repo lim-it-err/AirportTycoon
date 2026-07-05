@@ -9,6 +9,8 @@ namespace AirportTycoon.Game.Scripts;
 
 public partial class Main : Control
 {
+    private const float DetailColumnWidth = 340.0f;
+    private const float TopHudHeight = 48.0f;
     private string _projectRoot = string.Empty;
     private string _logsRoot = string.Empty;
     private Label _clockLabel = null!;
@@ -24,6 +26,9 @@ public partial class Main : Control
     private Button _towerViewButton = null!;
     private Button _boardViewButton = null!;
     private OptionButton _scenarioSelect = null!;
+    private HBoxContainer _topBar = null!;
+    private HSplitContainer _contentSplit = null!;
+    private PanelContainer _detailPanel = null!;
     private HBoxContainer _boardZoomButtons = null!;
     private Button _zoom15Button = null!;
     private Button _zoom30Button = null!;
@@ -99,6 +104,9 @@ public partial class Main : Control
         try
         {
         _clockLabel = GetNode<Label>("HudMargin/HudVBox/TopBar/ClockLabel");
+        _topBar = GetNode<HBoxContainer>("HudMargin/HudVBox/TopBar");
+        _contentSplit = GetNode<HSplitContainer>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit");
+        _detailPanel = GetNode<PanelContainer>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel");
         _metricsLabel = GetNode<Label>("HudMargin/HudVBox/TopBar/MetricsLabel");
         _curfewLabel = GetNode<Label>("HudMargin/HudVBox/TopBar/CurfewLabel");
         _viewLabel = GetNode<Label>("HudMargin/HudVBox/TopBar/ViewLabel");
@@ -117,16 +125,16 @@ public partial class Main : Control
         _boardScroll = GetNode<ScrollContainer>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/ViewStack/BoardScroll");
         _slotBoard = GetNode<SlotBoardControl>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/ViewStack/BoardScroll/SlotBoard");
         _towerView = GetNode<TowerViewControl>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/ViewStack/TowerView");
-        _selectionTitleLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox/SelectionTitleLabel");
-        _detailHintLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox/DetailHintLabel");
-        _statusValueLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox/StatusValueLabel");
-        _aircraftValueLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox/AircraftValueLabel");
-        _slotValueLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox/SlotValueLabel");
-        _linkValueLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox/LinkValueLabel");
-        _waitingValueLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox/WaitingValueLabel");
-        _passengerValueLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox/PassengerValueLabel");
-        _satisfactionValueLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox/SatisfactionValueLabel");
-        _previewValueLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox/PreviewValueLabel");
+        _selectionTitleLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox/SelectionTitleLabel");
+        _detailHintLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox/DetailHintLabel");
+        _statusValueLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox/StatusValueLabel");
+        _aircraftValueLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox/AircraftValueLabel");
+        _slotValueLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox/SlotValueLabel");
+        _linkValueLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox/LinkValueLabel");
+        _waitingValueLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox/WaitingValueLabel");
+        _passengerValueLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox/PassengerValueLabel");
+        _satisfactionValueLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox/SatisfactionValueLabel");
+        _previewValueLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox/PreviewValueLabel");
         _fleetStatusLabel = GetNode<Label>("FleetStatusLabel");
         _dragTooltipPanel = GetNode<PanelContainer>("DragTooltipPanel");
         _dragTooltipLabel = GetNode<Label>("DragTooltipPanel/DragTooltipLabel");

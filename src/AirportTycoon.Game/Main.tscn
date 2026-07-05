@@ -40,6 +40,7 @@ size_flags_vertical = 3
 theme_override_constants/separation = 16
 
 [node name="TopBar" type="HBoxContainer" parent="HudMargin/HudVBox"]
+custom_minimum_size = Vector2(0, 48)
 layout_mode = 2
 theme_override_constants/separation = 14
 
@@ -202,96 +203,101 @@ offset_bottom = 198.0
 theme_override_constants/separation = 8
 
 [node name="DetailPanel" type="PanelContainer" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit"]
-custom_minimum_size = Vector2(320, 0)
+custom_minimum_size = Vector2(340, 0)
 layout_mode = 2
 
-[node name="DetailMargin" type="MarginContainer" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel"]
+[node name="DetailScroll" type="ScrollContainer" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel"]
+layout_mode = 2
+horizontal_scroll_mode = 0
+vertical_scroll_mode = 1
+
+[node name="DetailMargin" type="MarginContainer" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll"]
 layout_mode = 2
 theme_override_constants/margin_left = 14
 theme_override_constants/margin_top = 14
 theme_override_constants/margin_right = 14
 theme_override_constants/margin_bottom = 14
 
-[node name="DetailVBox" type="VBoxContainer" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin"]
+[node name="DetailVBox" type="VBoxContainer" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin"]
 layout_mode = 2
 theme_override_constants/separation = 8
 
-[node name="SelectionTitleLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox"]
+[node name="SelectionTitleLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 20
 text = "편 선택 대기"
 
-[node name="DetailHintLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox"]
+[node name="DetailHintLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox"]
 layout_mode = 2
 text = "블록을 클릭하면 상세 정보가 표시됩니다."
 autowrap_mode = 3
 
-[node name="StatusLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox"]
+[node name="StatusLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox"]
 layout_mode = 2
 text = "상태"
 
-[node name="StatusValueLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox"]
+[node name="StatusValueLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox"]
 layout_mode = 2
 text = "-"
 autowrap_mode = 3
 
-[node name="AircraftLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox"]
+[node name="AircraftLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox"]
 layout_mode = 2
 text = "기체"
 
-[node name="AircraftValueLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox"]
+[node name="AircraftValueLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox"]
 layout_mode = 2
 text = "-"
 
-[node name="SlotLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox"]
+[node name="SlotLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox"]
 layout_mode = 2
 text = "슬롯"
 
-[node name="SlotValueLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox"]
+[node name="SlotValueLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox"]
 layout_mode = 2
 text = "-"
 
-[node name="LinkLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox"]
+[node name="LinkLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox"]
 layout_mode = 2
 text = "기체 연결"
 
-[node name="LinkValueLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox"]
+[node name="LinkValueLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox"]
 layout_mode = 2
 text = "-"
 autowrap_mode = 3
 
-[node name="WaitingLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox"]
+[node name="WaitingLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox"]
 layout_mode = 2
 text = "대기"
 
-[node name="WaitingValueLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox"]
+[node name="WaitingValueLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox"]
 layout_mode = 2
 text = "-"
 autowrap_mode = 3
 
-[node name="PassengerLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox"]
+[node name="PassengerLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox"]
 layout_mode = 2
 text = "승객"
 
-[node name="PassengerValueLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox"]
+[node name="PassengerValueLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox"]
 layout_mode = 2
 text = "-"
 autowrap_mode = 3
 
-[node name="SatisfactionLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox"]
+[node name="SatisfactionLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox"]
 layout_mode = 2
 text = "만족도"
 
-[node name="SatisfactionValueLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox"]
+[node name="SatisfactionValueLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox"]
 layout_mode = 2
 text = "-"
 autowrap_mode = 3
 
-[node name="PreviewLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox"]
+[node name="PreviewLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox"]
 layout_mode = 2
 text = "재배정 프리뷰"
 
-[node name="PreviewValueLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox"]
+[node name="PreviewValueLabel" type="Label" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox"]
 layout_mode = 2
 text = "드래그를 시작하면 영향 편 델타가 여기에 표시됩니다."
 autowrap_mode = 3
