@@ -78,7 +78,6 @@ public partial class Main : Control
     private string? _captureBoardPath;
     private string? _captureTowerPath;
     private int _captureAdvanceMinutes;
-    private int _captureDelaySeconds;
     private bool _captureClearDragBeforeSave;
     private double? _dragTooltipExpiresAtSeconds;
     private int _warningEventCount;
@@ -178,7 +177,6 @@ public partial class Main : Control
         _captureBoardPath = System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_CAPTURE_BOARD");
         _captureTowerPath = System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_CAPTURE_TOWER");
         _captureAdvanceMinutes = ParseCaptureMinutes(System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_CAPTURE_SIM_MINUTES"));
-        _captureDelaySeconds = ParseCaptureSeconds(System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_CAPTURE_DELAY_SECONDS"));
         _captureClearDragBeforeSave = string.Equals(System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_CAPTURE_CLEAR_DRAG"), "1", StringComparison.OrdinalIgnoreCase);
 
         if (_captureAdvanceMinutes > 0)
@@ -1670,20 +1668,6 @@ public partial class Main : Control
                 await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             }
 
-            if (_captureDelaySeconds > 0)
-            {
-                var waitUntil = Time.GetTicksMsec() + (ulong)(_captureDelaySeconds * 1000);
-                while (Time.GetTicksMsec() < waitUntil)
-                {
-                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-                }
-
-                PruneExpiredDragTooltip();
-                PruneExpiredToasts();
-                RefreshViewsAndDetails();
-                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-            }
-
             var image = GetViewport().GetTexture().GetImage();
             var saveError = image.SavePng(outputPath);
             if (string.IsNullOrWhiteSpace(_captureTowerPath) && _boardSnapshot is not null)
@@ -1789,11 +1773,6 @@ public partial class Main : Control
     private static int ParseCaptureMinutes(string? value)
     {
         return int.TryParse(value, out var minutes) ? Math.Max(0, minutes) : 0;
-    }
-
-    private static int ParseCaptureSeconds(string? value)
-    {
-        return int.TryParse(value, out var seconds) ? Math.Max(0, seconds) : 0;
     }
 
     private static string BuildToastMessage(SimEventRecord record, string level)
