@@ -11,6 +11,7 @@ public sealed class M0Simulation
     private const int DiversionAcceptanceRevenueBonus = 2_000_000;
     private const int DiversionAcceptanceReputationDelta = 3;
     private const int DiversionRejectionReputationDelta = -2;
+    private const int FuelEmergencyReputationDelta = -12;
     private static readonly TimeSpan StandPlanBuffer = TimeSpan.FromMinutes(5);
     private readonly ISimClock _clock;
     private readonly IRng _rng;
@@ -739,16 +740,116 @@ public sealed class M0Simulation
 
     private void ProcessCurrentTime()
     {
+        UpdateInboundStatuses();
         ProcessBusTrips();
         ProcessRunwayDisruptions();
+        UpdateFuelStates();
         ProcessDiversionRequests();
         foreach (var state in _rotationStates)
         {
             ProcessRotation(state);
         }
 
+        UpdateInboundStatuses();
+        UpdateFuelStates();
         DispatchQueuedBusTrips();
         EmitStandOverlapForecasts();
+    }
+
+    private void UpdateInboundStatuses()
+    {
+        foreach (var state in _rotationStates)
+        {
+            var nextStatus = ResolveInboundStatus(state);
+            if (state.InboundStatus == nextStatus)
+            {
+                continue;
+            }
+
+            state.InboundStatus = nextStatus;
+            EmitEvent("InboundStatusChanged", new[]
+            {
+                SimEventField.FromString("flight", state.Plan.ArrivalFlightNumber),
+                SimEventField.FromString("aircraft", state.Plan.AircraftId),
+                SimEventField.FromString("status", FormatInboundStatus(nextStatus)),
+                SimEventField.FromString("eta", state.ActualArrivalTime.ToString(@"hh\:mm")),
+                SimEventField.FromNumber("delayMin", state.CurrentArrivalDelayMinutes),
+            });
+        }
+    }
+
+    private void UpdateFuelStates()
+    {
+        foreach (var state in _rotationStates.Where(state => state.Phase == FlightPhase.Scheduled))
+        {
+            var holdingMinutes = GetCurrentHoldingDelayMinutes(state);
+            var remainingMinutes = state.Plan.HoldingBudgetMinutes - holdingMinutes;
+            if (holdingMinutes > state.Plan.HoldingBudgetMinutes)
+            {
+                if (state.FuelEmergencyDeclared)
+                {
+                    continue;
+                }
+
+                state.FuelEmergencyDeclared = true;
+                EmitEvent("FuelEmergencyDeclared", new[]
+                {
+                    SimEventField.FromString("level", "ERROR"),
+                    SimEventField.FromString("flight", state.Plan.ArrivalFlightNumber),
+                    SimEventField.FromString("aircraft", state.Plan.AircraftId),
+                    SimEventField.FromNumber("holdingMin", holdingMinutes),
+                    SimEventField.FromNumber("budgetMin", state.Plan.HoldingBudgetMinutes),
+                    SimEventField.FromNumber("remainingMin", remainingMinutes),
+                    SimEventField.FromNumber("reputationDelta", FuelEmergencyReputationDelta),
+                    SimEventField.FromString("forcedSlot", state.AssignedArrivalSlotTime.ToString(@"hh\:mm")),
+                });
+                continue;
+            }
+
+            if (!state.FuelWarningEmitted && IsFuelLow(holdingMinutes, state.Plan.HoldingBudgetMinutes))
+            {
+                state.FuelWarningEmitted = true;
+                EmitEvent("FuelEmergencyWarning", new[]
+                {
+                    SimEventField.FromString("level", "WARN"),
+                    SimEventField.FromString("flight", state.Plan.ArrivalFlightNumber),
+                    SimEventField.FromString("aircraft", state.Plan.AircraftId),
+                    SimEventField.FromNumber("holdingMin", holdingMinutes),
+                    SimEventField.FromNumber("budgetMin", state.Plan.HoldingBudgetMinutes),
+                    SimEventField.FromNumber("remainingMin", remainingMinutes),
+                });
+            }
+        }
+    }
+
+    private InboundFlightStatus ResolveInboundStatus(FlightRotationState state)
+    {
+        if (state.Phase == FlightPhase.Diverted)
+        {
+            return InboundFlightStatus.Cancelled;
+        }
+
+        if (state.Phase != FlightPhase.Scheduled)
+        {
+            return InboundFlightStatus.Landed;
+        }
+
+        var previousState = FindPreviousAircraftRotation(state);
+        return previousState is null || previousState.Phase == FlightPhase.Departed
+            ? InboundFlightStatus.EnRoute
+            : InboundFlightStatus.Scheduled;
+    }
+
+    private FlightRotationState? FindPreviousAircraftRotation(FlightRotationState currentState)
+    {
+        return _rotationStates
+            .Where(state =>
+                !ReferenceEquals(state, currentState) &&
+                string.Equals(state.Plan.AircraftId, currentState.Plan.AircraftId, StringComparison.OrdinalIgnoreCase) &&
+                state.Plan.ArrivalSlotTime < currentState.Plan.ArrivalSlotTime)
+            .OrderByDescending(state => state.Plan.ArrivalSlotTime)
+            .ThenByDescending(state => state.Plan.RotationId, StringComparer.OrdinalIgnoreCase)
+            .FirstOrDefault();
     }
 
     private void ProcessDiversionRequests()
@@ -1473,6 +1574,10 @@ public sealed class M0Simulation
     private ReassignmentEvaluation EvaluateReassignment(FlightRotationState state, string flightNumber, TimeSpan newSlotTime)
     {
         var affectedFlights = BuildAffectedFlights(state, flightNumber, newSlotTime);
+        if (HasFuelExceeded(affectedFlights))
+        {
+            return new ReassignmentEvaluation(false, "연료 부족", affectedFlights);
+        }
 
         if (newSlotTime > _scenario.EndTime)
         {
@@ -1510,6 +1615,11 @@ public sealed class M0Simulation
     private ReassignmentEvaluation EvaluateRotationShift(FlightRotationState state, int deltaMinutes)
     {
         var affectedFlights = BuildShiftAffectedFlights(state, deltaMinutes);
+        if (HasFuelExceeded(affectedFlights))
+        {
+            return new ReassignmentEvaluation(false, "연료 부족", affectedFlights);
+        }
+
         if (deltaMinutes % 5 != 0)
         {
             return new ReassignmentEvaluation(false, "로테이션 시프트는 5분 단위여야 합니다.", affectedFlights);
@@ -1587,6 +1697,7 @@ public sealed class M0Simulation
             previewDepartureSlot = newSlotTime;
         }
 
+        var previewArrivalDelay = Math.Max(0, (int)Math.Ceiling((previewArrivalSlot + TimeSpan.FromMinutes(state.CurrentArrivalDelayMinutes) - state.Plan.ArrivalSlotTime).TotalMinutes));
         var previewReady = previewArrivalSlot + TimeSpan.FromMinutes(state.CurrentArrivalDelayMinutes + state.Plan.MinimumTurnaroundMinutes + projectedPenaltyMinutes);
         var previewDepartureDelay = CalculateDepartureDelayMinutes(previewReady, previewDepartureSlot);
 
@@ -1594,8 +1705,10 @@ public sealed class M0Simulation
         {
             new ReassignAffectedFlight(
                 state.Plan.ArrivalFlightNumber,
-                0,
-                currentArrivalDelay),
+                previewArrivalDelay - currentArrivalDelay,
+                previewArrivalDelay,
+                holdingDelayMinutes: previewArrivalDelay,
+                holdingBudgetMinutes: state.Plan.HoldingBudgetMinutes),
             new ReassignAffectedFlight(
                 state.Plan.DepartureFlightNumber,
                 previewDepartureDelay - currentDepartureDelay,
@@ -1610,6 +1723,7 @@ public sealed class M0Simulation
         var delta = TimeSpan.FromMinutes(deltaMinutes);
         var previewArrivalSlot = state.AssignedArrivalSlotTime + delta;
         var previewDepartureSlot = currentDepartureSlot.HasValue ? currentDepartureSlot.Value + delta : (TimeSpan?)null;
+        var previewArrivalDelay = Math.Max(0, (int)Math.Ceiling((previewArrivalSlot + TimeSpan.FromMinutes(state.CurrentArrivalDelayMinutes) - state.Plan.ArrivalSlotTime).TotalMinutes));
         var previewReady = previewArrivalSlot + TimeSpan.FromMinutes(state.CurrentArrivalDelayMinutes + state.Plan.MinimumTurnaroundMinutes + GetProjectedTurnaroundPenaltyMinutes(state));
         var previewDepartureDelay = CalculateDepartureDelayMinutes(previewReady, previewDepartureSlot);
 
@@ -1617,8 +1731,10 @@ public sealed class M0Simulation
         {
             new ReassignAffectedFlight(
                 state.Plan.ArrivalFlightNumber,
-                deltaMinutes,
-                state.CurrentArrivalDelayMinutes),
+                previewArrivalDelay - state.CurrentArrivalDelayMinutes,
+                previewArrivalDelay,
+                holdingDelayMinutes: previewArrivalDelay,
+                holdingBudgetMinutes: state.Plan.HoldingBudgetMinutes),
             new ReassignAffectedFlight(
                 state.Plan.DepartureFlightNumber,
                 deltaMinutes + previewDepartureDelay - currentDepartureDelay,
@@ -1725,6 +1841,11 @@ public sealed class M0Simulation
     private DeepReassignmentEvaluation EvaluateDeepRotationShift(FlightRotationState state, int deltaMinutes)
     {
         var affectedFlights = BuildShiftAffectedFlights(state, deltaMinutes);
+        if (HasFuelExceeded(affectedFlights))
+        {
+            return DeepReassignmentEvaluation.Rejected("연료 부족", affectedFlights);
+        }
+
         if (deltaMinutes % 5 != 0)
         {
             return DeepReassignmentEvaluation.Rejected("로테이션 시프트는 5분 단위여야 합니다.", affectedFlights);
@@ -1827,6 +1948,11 @@ public sealed class M0Simulation
         }
 
         var affectedFlights = BuildDeepAffectedFlights(originalSlotTimes, compactFinalSlotTimes, primaryFlightSet, out var finalArrivalDelays);
+        if (HasFuelExceeded(affectedFlights))
+        {
+            return new DeepReassignmentEvaluation(false, "연료 부족", affectedFlights, originalSlotTimes, compactFinalSlotTimes, finalArrivalDelays);
+        }
+
         return new DeepReassignmentEvaluation(true, null, affectedFlights, originalSlotTimes, compactFinalSlotTimes, finalArrivalDelays);
     }
 
@@ -1881,12 +2007,19 @@ public sealed class M0Simulation
             {
                 originalImpacts.TryGetValue(item.Key, out var originalImpact);
                 var delta = originalImpact is null ? 0 : item.Value.ActualDeltaMinutes(originalImpact);
+                var state = FindRotationState(item.Key);
+                var isArrival = IsArrivalFlight(state, item.Key);
+                var holdingDelay = isArrival
+                    ? Math.Max(0, item.Value.PredictedDelayMinutes)
+                    : 0;
                 return new ReassignAffectedFlight(
                     item.Key,
                     delta,
                     item.Value.PredictedDelayMinutes,
                     item.Value.ActualTime > _scenario.EndTime,
-                    primaryFlights.Contains(item.Key) ? 0 : 1);
+                    primaryFlights.Contains(item.Key) ? 0 : 1,
+                    holdingDelay,
+                    isArrival ? state.Plan.HoldingBudgetMinutes : 0);
             })
             .ToArray();
     }
@@ -2042,6 +2175,21 @@ public sealed class M0Simulation
             .Sum(flight => -flight.DelayDeltaMinutes);
     }
 
+    private static int GetCurrentHoldingDelayMinutes(FlightRotationState state)
+    {
+        return Math.Max(0, state.CurrentArrivalDelayMinutes);
+    }
+
+    private static bool IsFuelLow(int holdingMinutes, int budgetMinutes)
+    {
+        return budgetMinutes > 0 && budgetMinutes - holdingMinutes <= Math.Ceiling(budgetMinutes * 0.2d);
+    }
+
+    private static bool HasFuelExceeded(IEnumerable<ReassignAffectedFlight> affectedFlights)
+    {
+        return affectedFlights.Any(flight => flight.IsFuelExceeded);
+    }
+
     private static TimeSpan Max(TimeSpan left, TimeSpan right)
     {
         return left > right ? left : right;
@@ -2090,11 +2238,10 @@ public sealed class M0Simulation
 
         var statusText = state.Phase switch
         {
-            FlightPhase.Scheduled when delayMinutes >= 15 => $"도착 지연 +{delayMinutes}m",
-            FlightPhase.Scheduled when delayMinutes > 0 => $"도착 지연 +{delayMinutes}m",
-            FlightPhase.Diverted => "회항",
+            FlightPhase.Scheduled when delayMinutes > 0 => $"지연 +{delayMinutes}m",
+            FlightPhase.Diverted => "결항",
             FlightPhase.Landed when HasStandModel && string.IsNullOrWhiteSpace(state.CurrentStandId) => "게이트 대기",
-            FlightPhase.Scheduled => "도착 예정",
+            FlightPhase.Scheduled => BuildInboundStatusText(state),
             _ => "도착 완료",
         };
 
@@ -2121,7 +2268,10 @@ public sealed class M0Simulation
             satisfactionScore,
             delayPenalty,
             onboardWaitPenalty,
-            remotePenalty);
+            remotePenalty,
+            state.InboundStatus,
+            BuildInboundStatusText(state),
+            state.ActualArrivalTime);
     }
 
     private BoardFlightSnapshot BuildDepartureSnapshot(FlightRotationState state)
@@ -2160,7 +2310,39 @@ public sealed class M0Simulation
             satisfactionScore,
             delayPenalty,
             onboardWaitPenalty,
-            remotePenalty);
+            remotePenalty,
+            state.InboundStatus,
+            BuildInboundStatusText(state),
+            state.ActualArrivalTime);
+    }
+
+    private static string BuildInboundStatusText(FlightRotationState state)
+    {
+        if (state.CurrentArrivalDelayMinutes > 0 && state.InboundStatus is InboundFlightStatus.Scheduled or InboundFlightStatus.EnRoute)
+        {
+            return $"지연 +{state.CurrentArrivalDelayMinutes}m";
+        }
+
+        return state.InboundStatus switch
+        {
+            InboundFlightStatus.Scheduled => "예정",
+            InboundFlightStatus.EnRoute => "✈ 운항 중",
+            InboundFlightStatus.Landed => "도착 완료",
+            InboundFlightStatus.Cancelled => "결항",
+            _ => "-",
+        };
+    }
+
+    private static string FormatInboundStatus(InboundFlightStatus status)
+    {
+        return status switch
+        {
+            InboundFlightStatus.Scheduled => "scheduled",
+            InboundFlightStatus.EnRoute => "en-route",
+            InboundFlightStatus.Landed => "landed",
+            InboundFlightStatus.Cancelled => "cancelled",
+            _ => "none",
+        };
     }
 
     private static BoardFlightVisualStatus GetDelayVisualStatus(int delayMinutes)

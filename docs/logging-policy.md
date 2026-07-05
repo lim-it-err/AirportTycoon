@@ -40,6 +40,7 @@
 - 승객 단계 변화는 `PassengerPhaseChanged` 를 사용한다. `phase` 값은 `onboard-arrival` → `deplaning` → `turnaround` → `boarding` → `departed` 순서를 따른다.
 - 만족도 변화는 `SatisfactionChanged` 를 사용한다. 최소 필드: `score`, `delayMin`, `delayPenalty`, `onboardWaitMin`, `onboardWaitPenalty`, `remotePenalty`, `passengers`, `standType`.
 - 만회 운항은 `RecoveryFlightTime` 을 사용한다. 최소 필드: `flight`, `aircraft`, `previousFlight`, `profile`, `savedMin`, `originalDelayMin`, `delayMin`.
+- 인바운드 운항 상태 변화는 `InboundStatusChanged` 를 사용한다. 최소 필드: `flight`, `aircraft`, `status`(`scheduled`/`en-route`/`landed`/`cancelled`), `eta`, `delayMin`.
 - 활주로 혼란 이벤트는 `CapacityForecast` / `RunwayCapacityChanged` / `RunwayClosed` / `AirborneHolding` / `DivertedAway` / `TaxiHold reason=RunwayClosed` / `RunwayReopened` / `GroundStop` / `GroundStopDelayApplied` / `GroundStopReleased` / `RecoveryWave` 를 사용한다. `DivertedAway` 는 `loss`, `RecoveryWave` 는 `affectedFlights` 를 포함해 복구 큐 입력으로 쓴다.
 - 복구 큐 이벤트는 `RecoveryQueueConfirmed` / `RecoveryQueueRejected` / `PriorityDepartureGranted` 를 사용한다. 확정 이벤트는 `flights`(순서 CSV), `assignedCount`, `firstSlot`, `lastSlot`, `affectedFlights` 를 포함하고, 우선 출발은 `flight`, `slot`, `affectedFlights` 를 남긴다.
 - 이벤트 타입/필드를 추가·변경하면 이 문서의 목록도 같은 변경에서 갱신한다.

@@ -17,7 +17,8 @@ public sealed class FlightRotationPlan
         string? lateInboundReason = null,
         double loadFactor = 0.85d,
         string? aircraftTypeId = null,
-        RecoveryProfile recoveryProfile = RecoveryProfile.None)
+        RecoveryProfile recoveryProfile = RecoveryProfile.None,
+        int holdingBudgetMinutes = 35)
     {
         if (string.IsNullOrWhiteSpace(rotationId))
         {
@@ -64,6 +65,11 @@ public sealed class FlightRotationPlan
             throw new ArgumentOutOfRangeException(nameof(loadFactor), "탑승률은 0.0 이상 1.0 이하여야 합니다.");
         }
 
+        if (holdingBudgetMinutes < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(holdingBudgetMinutes), "공중 대기 연료 여유는 0 이상이어야 합니다.");
+        }
+
         RotationId = rotationId;
         AircraftId = aircraftId;
         ArrivalFlightNumber = arrivalFlightNumber;
@@ -79,6 +85,7 @@ public sealed class FlightRotationPlan
         LoadFactor = loadFactor;
         AircraftTypeId = string.IsNullOrWhiteSpace(aircraftTypeId) ? null : aircraftTypeId;
         RecoveryProfile = recoveryProfile;
+        HoldingBudgetMinutes = holdingBudgetMinutes;
     }
 
     public string RotationId { get; }
@@ -110,4 +117,6 @@ public sealed class FlightRotationPlan
     public string? AircraftTypeId { get; }
 
     public RecoveryProfile RecoveryProfile { get; }
+
+    public int HoldingBudgetMinutes { get; }
 }

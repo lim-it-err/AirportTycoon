@@ -22,7 +22,7 @@ public sealed class ScenarioValidationTests
         simulation.Run(SimulationSpeed.SixteenX);
 
         Assert.Equal(29, scenario.Rotations.Count);
-        Assert.InRange(sink.Records.Count, 480, 510);
+        Assert.InRange(sink.Records.Count, 530, 560);
         Assert.Contains(sink.Records, record => record.Type == "SimulationFinished");
         Assert.Contains(sink.Records, record => record.Type == "DelayInjected");
         Assert.Contains(sink.Records, record => record.Type == "TurnAroundWarning");
@@ -30,6 +30,7 @@ public sealed class ScenarioValidationTests
         Assert.Contains(sink.Records, record => record.Type == "StandReleased");
         Assert.Contains(sink.Records, record => record.Type == "PassengerPhaseChanged");
         Assert.Contains(sink.Records, record => record.Type == "SatisfactionChanged");
+        Assert.Contains(sink.Records, record => record.Type == "InboundStatusChanged");
     }
 
     [Fact]

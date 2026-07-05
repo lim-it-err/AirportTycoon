@@ -40,6 +40,8 @@ public partial class Main : Control
     private Label _selectionTitleLabel = null!;
     private Label _detailHintLabel = null!;
     private Label _statusValueLabel = null!;
+    private Label _inboundStatusLabel = null!;
+    private Label _inboundStatusValueLabel = null!;
     private Label _aircraftValueLabel = null!;
     private Label _slotValueLabel = null!;
     private Label _linkValueLabel = null!;
@@ -134,6 +136,8 @@ public partial class Main : Control
         _selectionTitleLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox/SelectionTitleLabel");
         _detailHintLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox/DetailHintLabel");
         _statusValueLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox/StatusValueLabel");
+        _inboundStatusLabel = new Label { Text = "인바운드" };
+        _inboundStatusValueLabel = new Label();
         _aircraftValueLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox/AircraftValueLabel");
         _slotValueLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox/SlotValueLabel");
         _linkValueLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox/LinkValueLabel");
@@ -453,6 +457,7 @@ public partial class Main : Control
         AddDetailSection(detailVBox, "편 정보", new[]
         {
             CreateDetailRow(statusLabel, _statusValueLabel, out _statusBadgePanel),
+            CreateDetailRow(_inboundStatusLabel, _inboundStatusValueLabel),
             CreateDetailRow(aircraftLabel, _aircraftValueLabel),
         });
         AddDetailSection(detailVBox, "슬롯·스탠드", new[]
@@ -1256,6 +1261,7 @@ public partial class Main : Control
             _selectionTitleLabel.Text = "편 선택 대기";
             _detailHintLabel.Text = "보드 블록 또는 관제탑 기체를 클릭하면 상세 정보가 표시됩니다.";
             _statusValueLabel.Text = "-";
+            _inboundStatusValueLabel.Text = "-";
             _aircraftValueLabel.Text = "-";
             _slotValueLabel.Text = "-";
             _linkValueLabel.Text = "-";
@@ -1271,6 +1277,7 @@ public partial class Main : Control
         _selectionTitleLabel.Text = $"{icon}{selectedFlight.FlightNumber}";
         _detailHintLabel.Text = $"{selectedFlight.RunwayId} · {selectedFlight.RotationId}";
         _statusValueLabel.Text = selectedFlight.StatusText;
+        _inboundStatusValueLabel.Text = BuildInboundStatusSummary(selectedFlight);
         _aircraftValueLabel.Text = selectedFlight.AircraftId;
         _slotValueLabel.Text = $"{selectedFlight.SlotTime:hh\\:mm} ({selectedFlight.RunwayId})";
         _linkValueLabel.Text = BuildLinkSummary(selectedFlight);
@@ -1327,6 +1334,19 @@ public partial class Main : Control
                 ? $"{selectedFlight.CurrentStandId} ({FormatStandType(selectedFlight.CurrentStandType.Value)})"
                 : selectedFlight.CurrentStandId;
         return $"{selectedFlight.LinkedFlightNumber} / 기체 {selectedFlight.AircraftId} / 스탠드 {standText}";
+    }
+
+    private static string BuildInboundStatusSummary(BoardFlightSnapshot selectedFlight)
+    {
+        if (selectedFlight.InboundStatus == InboundFlightStatus.None || string.IsNullOrWhiteSpace(selectedFlight.InboundStatusText))
+        {
+            return "-";
+        }
+
+        var etaText = selectedFlight.InboundEta.HasValue
+            ? $" / ETA {selectedFlight.InboundEta.Value:hh\\:mm}"
+            : string.Empty;
+        return $"{selectedFlight.InboundStatusText}{etaText}";
     }
 
     private static string BuildPassengerSummary(BoardFlightSnapshot selectedFlight)
@@ -1401,6 +1421,7 @@ public partial class Main : Control
             .ToArray();
         var downstreamTotal = downstream.Where(flight => flight.DelayDeltaMinutes > 0).Sum(flight => flight.DelayDeltaMinutes);
         var curfewText = downstream.Any(flight => flight.IsCurfewThreat) ? " / 커퓨 위협" : string.Empty;
+        var fuelText = BuildFuelPreviewSummary(affectedFlights);
         var summary = downstream.Length > 0
             ? $"후속 {downstream.Length}편 · 총 +{downstreamTotal}m{curfewText}"
             : "후속 영향 없음";
@@ -1408,14 +1429,32 @@ public partial class Main : Control
             .Select(flight =>
             {
                 var threat = flight.IsCurfewThreat ? " / 커퓨" : string.Empty;
-                return $"{flight.FlightNumber} {(flight.DelayDeltaMinutes > 0 ? "+" : string.Empty)}{flight.DelayDeltaMinutes}m / 예상 {flight.PredictedDelayMinutes}m{threat}";
+                var fuel = flight.HoldingBudgetMinutes > 0
+                    ? $" / 공중 대기 +{flight.HoldingDelayMinutes}m / 여유 {flight.HoldingRemainingMinutes}m"
+                    : string.Empty;
+                return $"{flight.FlightNumber} {(flight.DelayDeltaMinutes > 0 ? "+" : string.Empty)}{flight.DelayDeltaMinutes}m / 예상 {flight.PredictedDelayMinutes}m{threat}{fuel}";
             })
             .ToArray();
 
         var actionText = _isRotationShiftDrag ? "시프트 가능" : "배치 가능";
+        var summaryWithFuel = string.IsNullOrWhiteSpace(fuelText) ? summary : $"{summary} / {fuelText}";
         return affected.Length == 0
-            ? $"{actionText}: {_dragSlotTime.Value:hh\\:mm} ({summary})"
-            : $"{actionText}: {_dragSlotTime.Value:hh\\:mm} / {summary}\n{string.Join("\n", affected)}";
+            ? $"{actionText}: {_dragSlotTime.Value:hh\\:mm} ({summaryWithFuel})"
+            : $"{actionText}: {_dragSlotTime.Value:hh\\:mm} / {summaryWithFuel}\n{string.Join("\n", affected)}";
+    }
+
+    private static string BuildFuelPreviewSummary(IReadOnlyList<ReassignAffectedFlight> affectedFlights)
+    {
+        var fuelFlight = affectedFlights
+            .Where(flight => flight.HoldingBudgetMinutes > 0)
+            .OrderBy(flight => flight.HoldingRemainingMinutes)
+            .FirstOrDefault();
+        if (fuelFlight is null)
+        {
+            return string.Empty;
+        }
+
+        return $"공중 대기 +{fuelFlight.HoldingDelayMinutes}m / 여유 {fuelFlight.HoldingRemainingMinutes}m";
     }
 
     private void ConsumeRecords(IReadOnlyList<SimEventRecord> records)

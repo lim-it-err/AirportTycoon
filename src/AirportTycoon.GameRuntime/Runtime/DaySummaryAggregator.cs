@@ -101,6 +101,10 @@ public sealed class DaySummaryAggregator
             {
                 reputationAdjustment += ReadInt(root, "reputationDelta");
             }
+            else if (string.Equals(type, "FuelEmergencyDeclared", StringComparison.OrdinalIgnoreCase))
+            {
+                reputationAdjustment += ReadInt(root, "reputationDelta");
+            }
 
             var level = ReadString(root, "level");
             if (string.Equals(level, "WARN", StringComparison.OrdinalIgnoreCase) ||

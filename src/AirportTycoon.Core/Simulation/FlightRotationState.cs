@@ -30,6 +30,10 @@ internal sealed class FlightRotationState
 
     public bool RecoveryApplied { get; set; }
 
+    public bool FuelWarningEmitted { get; set; }
+
+    public bool FuelEmergencyDeclared { get; set; }
+
     public bool NoGateAvailableHoldEmitted { get; set; }
 
     public bool StandOverlapHoldActive { get; set; }

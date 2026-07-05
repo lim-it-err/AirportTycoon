@@ -696,6 +696,13 @@ public partial class SlotBoardControl : Control
                 DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 6.0f, GetTextBaselineY(rect, 11)), label, HorizontalAlignment.Left, labelWidth, 11, GetFlightTextColor(flight.VisualStatus));
             }
 
+            if (flight.OperationType == RunwayOperationType.Arrival &&
+                !string.IsNullOrWhiteSpace(flight.InboundStatusText) &&
+                presentation != BlockPresentation.ColorBarOnly)
+            {
+                DrawInboundStatusBadge(rect, flight);
+            }
+
             if (presentation == BlockPresentation.FullLabel &&
                 string.Equals(flight.WaitingReason, "BusQueue", StringComparison.OrdinalIgnoreCase))
             {
@@ -822,6 +829,8 @@ public partial class SlotBoardControl : Control
             return;
         }
 
+        DrawFuelPreviewBadge(preview);
+
         var downstream = preview.AffectedFlights
             .Where(flight =>
                 flight.CascadeDepth > 0 &&
@@ -843,6 +852,31 @@ public partial class SlotBoardControl : Control
         DrawRect(rect, hasCurfewThreat ? new Color("#4A1F1F") : new Color("#24314A"));
         DrawRect(rect, hasCurfewThreat ? new Color("#F09090") : new Color("#E5A93D"), false, 1.5f);
         DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 8.0f, rect.Position.Y + 15.0f), text, HorizontalAlignment.Left, rect.Size.X - 12.0f, fontSize, hasCurfewThreat ? new Color("#F09090") : new Color("#F7D693"));
+    }
+
+    private void DrawFuelPreviewBadge(BoardSlotPreview preview)
+    {
+        var fuelFlight = preview.AffectedFlights
+            .Where(flight => flight.HoldingBudgetMinutes > 0)
+            .OrderBy(flight => flight.HoldingRemainingMinutes)
+            .FirstOrDefault();
+        if (fuelFlight is null || !_dragSlotTime.HasValue)
+        {
+            return;
+        }
+
+        var text = $"공중 대기 +{fuelFlight.HoldingDelayMinutes}m / 여유 {fuelFlight.HoldingRemainingMinutes}m";
+        var fontSize = 11;
+        var textSize = ThemeDB.FallbackFont.GetStringSize(text, HorizontalAlignment.Left, -1, fontSize);
+        var x = GetSlotX(_dragSlotTime.Value) + 14.0f;
+        var rect = new Rect2(x, HeaderHeight + RunwayRowHeight + 34.0f, textSize.X + 16.0f, 21.0f);
+        var isExceeded = fuelFlight.IsFuelExceeded;
+        var isLow = fuelFlight.IsFuelLow;
+        var fill = isExceeded ? new Color("#4A1F1F") : isLow ? new Color("#4A3616") : new Color("#173529");
+        var stroke = isExceeded ? new Color("#F09090") : isLow ? new Color("#E5A93D") : new Color("#6FE1A1");
+        DrawRect(rect, fill);
+        DrawRect(rect, stroke, false, 1.5f);
+        DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 8.0f, rect.Position.Y + 14.0f), text, HorizontalAlignment.Left, rect.Size.X - 12.0f, fontSize, stroke);
     }
 
     private void DrawOverlapStripe(Rect2 rect)
@@ -896,6 +930,32 @@ public partial class SlotBoardControl : Control
     {
         var badgeSize = ThemeDB.FallbackFont.GetStringSize(badgeText, HorizontalAlignment.Left, -1, 10);
         return new Rect2(blockRect.End.X - badgeSize.X - 10.0f, blockRect.GetCenter().Y - 6.0f, badgeSize.X + 6.0f, 12.0f);
+    }
+
+    private void DrawInboundStatusBadge(Rect2 markerRect, BoardFlightSnapshot flight)
+    {
+        var text = flight.InboundStatusText!;
+        var fontSize = 9;
+        var textSize = ThemeDB.FallbackFont.GetStringSize(text, HorizontalAlignment.Left, -1, fontSize);
+        var rect = new Rect2(markerRect.Position.X, markerRect.End.Y + 3.0f, textSize.X + 8.0f, 14.0f);
+        var fill = flight.InboundStatus switch
+        {
+            InboundFlightStatus.EnRoute => new Color("#123A4A"),
+            InboundFlightStatus.Scheduled => new Color("#1A2233"),
+            InboundFlightStatus.Cancelled => new Color("#3C171B"),
+            _ when flight.DelayMinutes > 0 => new Color("#4A3616"),
+            _ => new Color("#1A2233"),
+        };
+        var border = flight.InboundStatus switch
+        {
+            InboundFlightStatus.EnRoute => new Color("#35C4D7"),
+            InboundFlightStatus.Cancelled => new Color("#E05252"),
+            _ when flight.DelayMinutes > 0 => new Color("#E5A93D"),
+            _ => new Color("#46688F"),
+        };
+        DrawRect(rect, fill);
+        DrawRect(rect, border, false, 1.0f);
+        DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 4.0f, GetTextBaselineY(rect, fontSize)), text, HorizontalAlignment.Left, rect.Size.X - 8.0f, fontSize, border);
     }
 
     private Vector2 GetRunwayBlockCenter(BoardFlightSnapshot flight)

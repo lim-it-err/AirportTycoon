@@ -37,7 +37,8 @@ public static class ReplayScenarioLoader
                 rotation.LateInboundReason,
                 rotation.LoadFactor ?? 0.85d,
                 rotation.AircraftType,
-                ResolveRecoveryProfile(rotation))),
+                ResolveRecoveryProfile(rotation),
+                rotation.HoldingBudgetMinutes ?? 35)),
             dto.Stands.Select(stand => new StandDefinition(stand.StandId, ParseStandType(stand.Type))),
             aircraftTypes.Values,
             dto.BusFleet is null ? null : new BusFleetDefinition(dto.BusFleet.Count, dto.BusFleet.RoundTripMinutes),
@@ -137,6 +138,11 @@ public static class ReplayScenarioLoader
             if (!string.IsNullOrWhiteSpace(rotation.RecoveryProfile))
             {
                 ParseRecoveryProfile(rotation.RecoveryProfile);
+            }
+
+            if (rotation.HoldingBudgetMinutes.HasValue && rotation.HoldingBudgetMinutes.Value < 0)
+            {
+                throw new InvalidOperationException($"시나리오 검증 실패({scenarioPath}): holdingBudgetMinutes 는 0 이상이어야 합니다: {rotation.RotationId}");
             }
 
             if (!seenRotationIds.Add(rotation.RotationId))
@@ -416,6 +422,8 @@ public static class ReplayScenarioLoader
         public string? AircraftType { get; set; }
 
         public string? RecoveryProfile { get; set; }
+
+        public int? HoldingBudgetMinutes { get; set; }
     }
 
     private sealed class RunwayCapacityProfileDto
