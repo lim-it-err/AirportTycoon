@@ -43,6 +43,8 @@ public partial class Main : Control
     private Label _fleetStatusLabel = null!;
     private PanelContainer _dragTooltipPanel = null!;
     private Label _dragTooltipLabel = null!;
+    private PanelContainer? _statusBadgePanel;
+    private PanelContainer? _waitingWarnPanel;
 
     private GameSimulationSession? _session;
     private AirportLayout? _towerLayout;
@@ -56,6 +58,7 @@ public partial class Main : Control
     private bool _isRotationShiftDrag;
     private IReadOnlyList<BoardSlotPreview> _slotPreviews = Array.Empty<BoardSlotPreview>();
     private IReadOnlyList<StandReassignPreview> _standPreviews = Array.Empty<StandReassignPreview>();
+    private readonly Dictionary<string, ToastEntry> _toastEntries = new(StringComparer.OrdinalIgnoreCase);
     private string? _captureBoardPath;
     private string? _captureTowerPath;
     private int _captureAdvanceMinutes;
@@ -105,6 +108,8 @@ public partial class Main : Control
         _fleetStatusLabel = GetNode<Label>("FleetStatusLabel");
         _dragTooltipPanel = GetNode<PanelContainer>("DragTooltipPanel");
         _dragTooltipLabel = GetNode<Label>("DragTooltipPanel/DragTooltipLabel");
+        ConfigureHudButtonFocus();
+        RebuildDetailPanelLayout();
 
         var version = VersionFileReader.ReadVersion(_projectRoot);
         _versionLabel.Text = $"v{version}";
@@ -191,6 +196,7 @@ public partial class Main : Control
 
         RefreshViewsAndDetails();
         RefreshHud();
+        PruneExpiredToasts();
         }
         catch (Exception exception)
         {
@@ -222,7 +228,7 @@ public partial class Main : Control
                 SetSpeed(SimulationSpeed.SixteenX);
                 break;
             case Key.Tab:
-                SetView(_activeView == ActiveView.Board ? ActiveView.Tower : ActiveView.Board);
+                ToggleViewFromKeyboard();
                 break;
             case Key.F:
                 if (!string.IsNullOrWhiteSpace(_selectedFlightNumber) && _activeView == ActiveView.Tower)
@@ -236,6 +242,27 @@ public partial class Main : Control
         catch (Exception exception)
         {
             HandleFatalException(exception, "Main._UnhandledInput");
+        }
+    }
+
+    public override void _Input(InputEvent @event)
+    {
+        try
+        {
+            if (@event is not InputEventKey keyEvent ||
+                !keyEvent.Pressed ||
+                keyEvent.Echo ||
+                keyEvent.Keycode != Key.Tab)
+            {
+                return;
+            }
+
+            ToggleViewFromKeyboard();
+            GetViewport().SetInputAsHandled();
+        }
+        catch (Exception exception)
+        {
+            HandleFatalException(exception, "Main._Input");
         }
     }
 
@@ -291,6 +318,149 @@ public partial class Main : Control
         _boardViewButton.SetPressedNoSignal(view == ActiveView.Board);
         _towerViewButton.SetPressedNoSignal(view == ActiveView.Tower);
         _viewLabel.Text = view == ActiveView.Board ? "[보드]" : "[관제탑]";
+    }
+
+    private void ToggleViewFromKeyboard()
+    {
+        SetView(_activeView == ActiveView.Board ? ActiveView.Tower : ActiveView.Board);
+        if (!string.IsNullOrWhiteSpace(_selectedFlightNumber) && _activeView == ActiveView.Tower)
+        {
+            _towerView.FocusFlight(_selectedFlightNumber);
+        }
+    }
+
+    private void ConfigureHudButtonFocus()
+    {
+        foreach (var button in new[] { _pauseButton, _oneXButton, _fourXButton, _sixteenXButton, _towerViewButton, _boardViewButton, _zoom15Button, _zoom30Button, _zoom60Button })
+        {
+            button.FocusMode = FocusModeEnum.None;
+        }
+    }
+
+    private void RebuildDetailPanelLayout()
+    {
+        var detailVBox = GetNode<VBoxContainer>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailMargin/DetailVBox");
+        var statusLabel = detailVBox.GetNode<Label>("StatusLabel");
+        var aircraftLabel = detailVBox.GetNode<Label>("AircraftLabel");
+        var slotLabel = detailVBox.GetNode<Label>("SlotLabel");
+        var linkLabel = detailVBox.GetNode<Label>("LinkLabel");
+        var waitingLabel = detailVBox.GetNode<Label>("WaitingLabel");
+        var passengerLabel = detailVBox.GetNode<Label>("PassengerLabel");
+        var satisfactionLabel = detailVBox.GetNode<Label>("SatisfactionLabel");
+        var previewLabel = detailVBox.GetNode<Label>("PreviewLabel");
+        var existingChildren = detailVBox.GetChildren().Cast<Node>().ToArray();
+        foreach (var child in existingChildren)
+        {
+            detailVBox.RemoveChild(child);
+        }
+
+        _selectionTitleLabel.AddThemeFontSizeOverride("font_size", 20);
+        _selectionTitleLabel.Modulate = new Color("#F4F7FB");
+        _detailHintLabel.Modulate = new Color("#8EA0BA");
+        detailVBox.AddChild(_selectionTitleLabel);
+        detailVBox.AddChild(_detailHintLabel);
+
+        AddDetailSection(detailVBox, "편 정보", new[]
+        {
+            CreateDetailRow(statusLabel, _statusValueLabel, out _statusBadgePanel),
+            CreateDetailRow(aircraftLabel, _aircraftValueLabel),
+        });
+        AddDetailSection(detailVBox, "슬롯·스탠드", new[]
+        {
+            CreateDetailRow(slotLabel, _slotValueLabel),
+            CreateDetailRow(linkLabel, _linkValueLabel),
+        });
+        AddDetailSection(detailVBox, "대기·승객", new[]
+        {
+            CreateDetailRow(waitingLabel, _waitingValueLabel, out _waitingWarnPanel),
+            CreateDetailRow(passengerLabel, _passengerValueLabel),
+            CreateDetailRow(satisfactionLabel, _satisfactionValueLabel),
+        });
+        AddDetailSection(detailVBox, "프리뷰", new[]
+        {
+            CreateDetailRow(previewLabel, _previewValueLabel),
+        });
+    }
+
+    private void AddDetailSection(VBoxContainer parent, string title, IEnumerable<Node> rows)
+    {
+        var label = new Label
+        {
+            Text = title,
+            Modulate = new Color("#7D8EA8"),
+        };
+        label.AddThemeFontSizeOverride("font_size", 11);
+        parent.AddChild(label);
+
+        var grid = new GridContainer
+        {
+            Columns = 2,
+        };
+        grid.AddThemeConstantOverride("h_separation", 10);
+        grid.AddThemeConstantOverride("v_separation", 6);
+        parent.AddChild(grid);
+
+        foreach (var row in rows)
+        {
+            grid.AddChild(row);
+        }
+    }
+
+    private Node CreateDetailRow(Label label, Label valueLabel)
+    {
+        return CreateDetailRow(label, valueLabel, out _);
+    }
+
+    private Node CreateDetailRow(Label label, Label valueLabel, out PanelContainer panel)
+    {
+        StyleDetailLabel(label);
+        StyleDetailValue(valueLabel);
+
+        var pair = new HBoxContainer();
+        pair.AddChild(label);
+        panel = new PanelContainer
+        {
+            CustomMinimumSize = new Vector2(178, 0),
+        };
+        panel.AddThemeStyleboxOverride("panel", CreateFlatPanel(new Color(0.07f, 0.10f, 0.15f, 0.46f), new Color(0.20f, 0.28f, 0.39f, 0.55f)));
+        panel.AddChild(valueLabel);
+        pair.AddChild(panel);
+        return pair;
+    }
+
+    private static void StyleDetailLabel(Label label)
+    {
+        label.CustomMinimumSize = new Vector2(68, 0);
+        label.Modulate = new Color("#7D8EA8");
+        label.AddThemeFontSizeOverride("font_size", 11);
+    }
+
+    private static void StyleDetailValue(Label label)
+    {
+        label.Modulate = new Color("#E8EEF7");
+        label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        label.AddThemeFontSizeOverride("font_size", 12);
+    }
+
+    private static StyleBoxFlat CreateFlatPanel(Color background, Color border)
+    {
+        return new StyleBoxFlat
+        {
+            BgColor = background,
+            BorderColor = border,
+            BorderWidthLeft = 1,
+            BorderWidthTop = 1,
+            BorderWidthRight = 1,
+            BorderWidthBottom = 1,
+            CornerRadiusTopLeft = 5,
+            CornerRadiusTopRight = 5,
+            CornerRadiusBottomLeft = 5,
+            CornerRadiusBottomRight = 5,
+            ContentMarginLeft = 7,
+            ContentMarginTop = 4,
+            ContentMarginRight = 7,
+            ContentMarginBottom = 4,
+        };
     }
 
     private void SetBoardZoom(BoardZoomLevel zoom)
@@ -536,6 +706,7 @@ public partial class Main : Control
             _passengerValueLabel.Text = "-";
             _satisfactionValueLabel.Text = "-";
             _previewValueLabel.Text = "보드에서 드래그를 시작하면 영향 편 델타가 여기에 표시됩니다.";
+            ApplyDetailPanelState(null);
             return;
         }
 
@@ -554,6 +725,41 @@ public partial class Main : Control
         _passengerValueLabel.Text = BuildPassengerSummary(selectedFlight);
         _satisfactionValueLabel.Text = BuildSatisfactionSummary(selectedFlight);
         _previewValueLabel.Text = BuildPreviewSummary(selectedFlight.FlightNumber);
+        ApplyDetailPanelState(selectedFlight);
+    }
+
+    private void ApplyDetailPanelState(BoardFlightSnapshot? selectedFlight)
+    {
+        if (_statusBadgePanel is not null)
+        {
+            var background = selectedFlight?.VisualStatus switch
+            {
+                BoardFlightVisualStatus.Delay => new Color(0.48f, 0.33f, 0.10f, 0.80f),
+                BoardFlightVisualStatus.Danger => new Color(0.50f, 0.12f, 0.12f, 0.84f),
+                BoardFlightVisualStatus.Waiting => new Color(0.42f, 0.30f, 0.09f, 0.84f),
+                BoardFlightVisualStatus.Active => new Color(0.05f, 0.27f, 0.31f, 0.84f),
+                BoardFlightVisualStatus.Done => new Color(0.09f, 0.13f, 0.20f, 0.76f),
+                _ => new Color(0.09f, 0.18f, 0.28f, 0.78f),
+            };
+            var border = selectedFlight?.VisualStatus switch
+            {
+                BoardFlightVisualStatus.Delay or BoardFlightVisualStatus.Waiting => new Color("#E5A93D"),
+                BoardFlightVisualStatus.Danger => new Color("#F09090"),
+                BoardFlightVisualStatus.Active => new Color("#35C4D7"),
+                _ => new Color("#46688F"),
+            };
+            _statusBadgePanel.AddThemeStyleboxOverride("panel", CreateFlatPanel(background, border));
+        }
+
+        if (_waitingWarnPanel is null)
+        {
+            return;
+        }
+
+        var hasWarning = selectedFlight?.WaitingReason is not null;
+        _waitingWarnPanel.AddThemeStyleboxOverride("panel", hasWarning
+            ? CreateFlatPanel(new Color(0.32f, 0.22f, 0.07f, 0.86f), new Color("#E5A93D"))
+            : CreateFlatPanel(new Color(0.07f, 0.10f, 0.15f, 0.46f), new Color(0.20f, 0.28f, 0.39f, 0.55f)));
     }
 
     private static string BuildLinkSummary(BoardFlightSnapshot selectedFlight)
@@ -662,17 +868,33 @@ public partial class Main : Control
                 continue;
             }
 
-            PushUiToast(BuildToastMessage(record, level!), string.Equals(level, "ERROR", StringComparison.OrdinalIgnoreCase));
+            PushUiToast(
+                BuildToastMessage(record, level!),
+                string.Equals(level, "ERROR", StringComparison.OrdinalIgnoreCase) ? ToastSeverity.Error : ToastSeverity.Warning);
         }
     }
 
     private void PushUiToast(string message, bool isError)
     {
+        PushUiToast(message, isError ? ToastSeverity.Error : ToastSeverity.Info);
+    }
+
+    private void PushUiToast(string message, ToastSeverity severity)
+    {
+        var key = $"{severity}:{message}";
+        var expiresAt = severity == ToastSeverity.Info ? GetNowSeconds() + 5.0d : (double?)null;
+        if (_toastEntries.TryGetValue(key, out var existing))
+        {
+            existing.ExpiresAtSeconds = expiresAt;
+            existing.Panel.MoveToFront();
+            return;
+        }
+
         var panel = new PanelContainer();
         var style = new StyleBoxFlat
         {
-            BgColor = isError ? new Color("#3C171B") : new Color("#241A0D"),
-            BorderColor = isError ? new Color("#E05252") : new Color("#E5A93D"),
+            BgColor = severity == ToastSeverity.Error ? new Color("#3C171B") : new Color("#241A0D"),
+            BorderColor = severity == ToastSeverity.Error ? new Color("#E05252") : new Color("#E5A93D"),
             BorderWidthLeft = 1,
             BorderWidthTop = 1,
             BorderWidthRight = 1,
@@ -697,19 +919,52 @@ public partial class Main : Control
             CustomMinimumSize = new Vector2(232, 0),
         };
         toast.AddThemeFontSizeOverride("font_size", 16);
-        toast.Modulate = isError
+        toast.Modulate = severity == ToastSeverity.Error
             ? new Color(0.96f, 0.44f, 0.37f)
             : new Color(0.98f, 0.79f, 0.33f);
         margin.AddChild(toast);
         panel.AddChild(margin);
         _toastContainer.AddChild(panel);
+        _toastEntries[key] = new ToastEntry(key, panel, expiresAt);
 
         while (_toastContainer.GetChildCount() > 3)
         {
-            var oldest = _toastContainer.GetChild(0);
-            _toastContainer.RemoveChild(oldest);
-            oldest.QueueFree();
+            var oldestInfo = _toastEntries.Values
+                .Where(entry => entry.ExpiresAtSeconds.HasValue)
+                .OrderBy(entry => entry.ExpiresAtSeconds.GetValueOrDefault(double.MaxValue))
+                .FirstOrDefault();
+            if (oldestInfo is null)
+            {
+                break;
+            }
+
+            RemoveToast(oldestInfo);
         }
+    }
+
+    private void PruneExpiredToasts()
+    {
+        var now = GetNowSeconds();
+        foreach (var entry in _toastEntries.Values.Where(entry => entry.ExpiresAtSeconds.HasValue && entry.ExpiresAtSeconds.Value <= now).ToArray())
+        {
+            RemoveToast(entry);
+        }
+    }
+
+    private void RemoveToast(ToastEntry entry)
+    {
+        _toastEntries.Remove(entry.Key);
+        if (entry.Panel.GetParent() == _toastContainer)
+        {
+            _toastContainer.RemoveChild(entry.Panel);
+        }
+
+        entry.Panel.QueueFree();
+    }
+
+    private static double GetNowSeconds()
+    {
+        return Time.GetTicksMsec() / 1000.0d;
     }
 
     private void RefreshHud()
@@ -1093,5 +1348,28 @@ public partial class Main : Control
     {
         Board,
         Tower,
+    }
+
+    private enum ToastSeverity
+    {
+        Info,
+        Warning,
+        Error,
+    }
+
+    private sealed class ToastEntry
+    {
+        public ToastEntry(string key, PanelContainer panel, double? expiresAtSeconds)
+        {
+            Key = key;
+            Panel = panel;
+            ExpiresAtSeconds = expiresAtSeconds;
+        }
+
+        public string Key { get; }
+
+        public PanelContainer Panel { get; }
+
+        public double? ExpiresAtSeconds { get; set; }
     }
 }
