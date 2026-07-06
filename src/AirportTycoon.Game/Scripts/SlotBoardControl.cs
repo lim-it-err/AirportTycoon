@@ -42,18 +42,20 @@ public partial class SlotBoardControl : Control
     private Vector2 _lastPanPosition;
     private float _horizontalViewportOffset;
     private BoardZoomLevel _zoom = BoardZoomLevel.ThreeHours;
+    private BoardRowLayout? _drawRowLayout;
+    private BoardRowLayout? _dragRowLayout;
 
     private float HeaderHeight => BaseHeaderHeight;
 
-    private float RunwayRowHeight => Math.Max(48.0f, BaseRunwayRowHeight * GetRowScale());
+    private float RunwayRowHeight => GetActiveRowLayout().RunwayRowHeight;
 
-    private float WaitingTrayHeight => Math.Max(28.0f, BaseWaitingTrayHeight * GetRowScale());
+    private float WaitingTrayHeight => GetActiveRowLayout().WaitingTrayHeight;
 
-    private float StandRowHeight => GetStandRowHeight();
+    private float StandRowHeight => GetActiveRowLayout().StandRowHeight;
 
     private float BlockHeight => Math.Max(18.0f, Math.Min(30.0f, StandRowHeight * 0.52f));
 
-    private float LanePadding => Math.Max(5.0f, BaseLanePadding * GetRowScale());
+    private float LanePadding => Math.Max(5.0f, BaseLanePadding * GetActiveRowLayout().RowScale);
 
     public event Action<string>? FlightSelected;
     public event Action<string>? DragStarted;
@@ -114,6 +116,9 @@ public partial class SlotBoardControl : Control
     public override void _Ready()
     {
         MouseFilter = MouseFilterEnum.Pass;
+        // 세로는 ScrollContainer 뷰포트를 항상 가득 채운다 — 컨트롤 rect가 렌더 내용보다
+        // 작아지면 rect 밖 행(G5 이하)이 _GuiInput을 못 받는다 (TKT-052 실기기 로그로 확정).
+        SizeFlagsVertical = SizeFlags.ExpandFill;
     }
 
     public void SetZoom(BoardZoomLevel zoom)
@@ -240,6 +245,13 @@ public partial class SlotBoardControl : Control
 
     public override void _Notification(int what)
     {
+        if (what == NotificationResized)
+        {
+            RefreshMinimumSize();
+            QueueRedraw();
+            return;
+        }
+
         if (what == NotificationMouseExit ||
             what == NotificationFocusExit ||
             what == NotificationExitTree)
@@ -254,6 +266,7 @@ public partial class SlotBoardControl : Control
         try
         {
             RefreshMinimumSize();
+            _drawRowLayout = _snapshot is null ? null : CaptureRowLayout();
             DrawPanel();
 
             if (_snapshot is null)
@@ -288,6 +301,7 @@ public partial class SlotBoardControl : Control
     private bool HandleMousePressed(Vector2 position)
     {
         var hit = FindBlock(position);
+        DiagnosticEvent?.Invoke($"click y={position.Y:F1} | {FormatStandRows()} | 판정={GetStandAtPosition(position) ?? "null"} | hit={(hit is null ? "null" : $"{hit.FlightNumber}:{hit.Kind}")} | Size.Y={Size.Y:F1}");
         if (hit is null)
         {
             DiagnosticEvent?.Invoke($"hit null {FormatPosition(position)}");
@@ -303,7 +317,8 @@ public partial class SlotBoardControl : Control
         _pressedDragKind = hit.Kind;
         _canSwitchStandDragMode = hit.Kind == DragKind.Stand;
         _pressPosition = position;
-        DiagnosticEvent?.Invoke($"hit {hit.FlightNumber} {hit.Kind} {FormatPosition(position)}");
+        _dragRowLayout = CaptureRowLayout();
+        DiagnosticEvent?.Invoke($"hit {hit.FlightNumber} {hit.Kind} {FormatPosition(position)} {FormatRowLayout()}");
         FlightSelected?.Invoke(hit.FlightNumber);
         return true;
     }
@@ -406,12 +421,12 @@ public partial class SlotBoardControl : Control
         _pressedDragKind = nextKind;
         if (nextKind == DragKind.Stand)
         {
-            DiagnosticEvent?.Invoke($"drag {phase} stand {_pressedFlightNumber}");
+            DiagnosticEvent?.Invoke($"drag {phase} stand {_pressedFlightNumber} {FormatRowLayout()}");
             StandDragStarted?.Invoke(_pressedFlightNumber);
         }
         else
         {
-            DiagnosticEvent?.Invoke($"drag {phase} rotation {_pressedFlightNumber}");
+            DiagnosticEvent?.Invoke($"drag {phase} rotation {_pressedFlightNumber} {FormatRowLayout()}");
             RotationShiftDragStarted?.Invoke(_pressedFlightNumber);
         }
     }
@@ -451,6 +466,7 @@ public partial class SlotBoardControl : Control
         _pressedFlightLocked = false;
         _pressedDragKind = DragKind.None;
         _canSwitchStandDragMode = false;
+        _dragRowLayout = null;
         _isDragging = false;
         _isBoardPanning = false;
     }
@@ -1243,7 +1259,8 @@ public partial class SlotBoardControl : Control
             return null;
         }
 
-        return EnumerateCurrentBlockHits().LastOrDefault(block => block.Rect.HasPoint(position));
+        var drawnHit = _blockHits.LastOrDefault(block => block.Rect.HasPoint(position));
+        return drawnHit ?? EnumerateCurrentBlockHits().LastOrDefault(block => block.Rect.HasPoint(position));
     }
 
     private IEnumerable<BlockHit> EnumerateCurrentBlockHits()
@@ -1333,6 +1350,25 @@ public partial class SlotBoardControl : Control
     private static string FormatPosition(Vector2 position)
     {
         return $"x={position.X:F0},y={position.Y:F0}";
+    }
+
+    private string FormatRowLayout()
+    {
+        var layout = GetActiveRowLayout();
+        return $"sizeY={Size.Y:F1},rowH={layout.StandRowHeight:F1},runwayH={layout.RunwayRowHeight:F1},trayH={layout.WaitingTrayHeight:F1}";
+    }
+
+    private string FormatStandRows()
+    {
+        if (_snapshot is null)
+        {
+            return "rowTop=[]";
+        }
+
+        var rows = Enumerable
+            .Range(0, _snapshot.Stands.Count)
+            .Select(index => $"{_snapshot.Stands[index].StandId}:{GetStandRowTop(index):F1}");
+        return $"rowTop=[{string.Join(",", rows)}]";
     }
 
     private static float GetTextBaselineY(Rect2 rect, int fontSize)
@@ -1515,19 +1551,31 @@ public partial class SlotBoardControl : Control
         }
 
         var totalMinutes = (float)(_snapshot.EndTime - _snapshot.StartTime).TotalMinutes;
-        var naturalHeight = HeaderHeight + RunwayRowHeight + WaitingTrayHeight + (_snapshot.Stands.Count * StandRowHeight) + BoardBottomPadding;
-        var height = Size.Y > 0.0f ? Math.Min(naturalHeight, Math.Max(220.0f, Size.Y)) : naturalHeight;
-        CustomMinimumSize = new Vector2(LeftLabelWidth + totalMinutes * GetMinuteWidth() + 48.0f, height);
+        CustomMinimumSize = new Vector2(LeftLabelWidth + totalMinutes * GetMinuteWidth() + 48.0f, 220.0f);
     }
 
-    private float GetRowScale()
+    private BoardRowLayout GetActiveRowLayout()
     {
-        if (_snapshot is null || Size.Y <= 0.0f)
+        return _dragRowLayout ?? _drawRowLayout ?? CaptureRowLayout();
+    }
+
+    private BoardRowLayout CaptureRowLayout()
+    {
+        var rowScale = CalculateRowScale(Size.Y);
+        var runwayRowHeight = Math.Max(48.0f, BaseRunwayRowHeight * rowScale);
+        var waitingTrayHeight = Math.Max(28.0f, BaseWaitingTrayHeight * rowScale);
+        var standRowHeight = CalculateStandRowHeight(Size.Y, rowScale, runwayRowHeight, waitingTrayHeight);
+        return new BoardRowLayout(rowScale, runwayRowHeight, waitingTrayHeight, standRowHeight);
+    }
+
+    private float CalculateRowScale(float viewportHeight)
+    {
+        if (_snapshot is null || viewportHeight <= 0.0f)
         {
             return 1.0f;
         }
 
-        var available = Math.Max(160.0f, Size.Y - HeaderHeight - BoardBottomPadding);
+        var available = Math.Max(160.0f, viewportHeight - HeaderHeight - BoardBottomPadding);
         var natural = BaseRunwayRowHeight + BaseWaitingTrayHeight + (_snapshot.Stands.Count * BaseStandRowHeight);
         if (natural <= 0.0f)
         {
@@ -1537,15 +1585,19 @@ public partial class SlotBoardControl : Control
         return Math.Min(1.0f, Math.Max(0.64f, available / natural));
     }
 
-    private float GetStandRowHeight()
+    private float CalculateStandRowHeight(
+        float viewportHeight,
+        float rowScale,
+        float runwayRowHeight,
+        float waitingTrayHeight)
     {
-        if (_snapshot is null || _snapshot.Stands.Count == 0 || Size.Y <= 0.0f)
+        if (_snapshot is null || _snapshot.Stands.Count == 0 || viewportHeight <= 0.0f)
         {
-            return Math.Max(38.0f, BaseStandRowHeight * GetRowScale());
+            return Math.Max(38.0f, BaseStandRowHeight * rowScale);
         }
 
-        var available = Math.Max(160.0f, Size.Y - HeaderHeight - BoardBottomPadding);
-        var remaining = available - RunwayRowHeight - WaitingTrayHeight;
+        var available = Math.Max(160.0f, viewportHeight - HeaderHeight - BoardBottomPadding);
+        var remaining = available - runwayRowHeight - waitingTrayHeight;
         return Math.Max(38.0f, Math.Min(68.0f, remaining / _snapshot.Stands.Count));
     }
 
@@ -1567,6 +1619,12 @@ public partial class SlotBoardControl : Control
     private sealed record ChainPoint(TimeSpan Time, Vector2 Position);
 
     private sealed record BlockHit(string FlightNumber, Rect2 Rect, bool IsLocked, DragKind Kind, string Tooltip);
+
+    private sealed record BoardRowLayout(
+        float RowScale,
+        float RunwayRowHeight,
+        float WaitingTrayHeight,
+        float StandRowHeight);
 
     private enum BlockPresentation
     {
