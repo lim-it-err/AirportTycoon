@@ -20,6 +20,8 @@ public partial class Main : Control
     private Label _versionLabel = null!;
     private Label _diagnosticMetricsLabel = null!;
     private Label _diagnosticLogLabel = null!;
+    private PanelContainer _warningCenterPanel = null!;
+    private VBoxContainer _warningCenterList = null!;
     private VBoxContainer _toastContainer = null!;
     private Button _pauseButton = null!;
     private Button _oneXButton = null!;
@@ -85,6 +87,7 @@ public partial class Main : Control
     private IReadOnlyList<BoardSlotPreview> _slotPreviews = Array.Empty<BoardSlotPreview>();
     private IReadOnlyList<StandReassignPreview> _standPreviews = Array.Empty<StandReassignPreview>();
     private readonly Dictionary<string, ToastEntry> _toastEntries = new(StringComparer.OrdinalIgnoreCase);
+    private readonly WarningCenterState _warningCenter = new();
     private string? _captureBoardPath;
     private string? _captureTowerPath;
     private int _captureAdvanceMinutes;
@@ -127,6 +130,8 @@ public partial class Main : Control
         _diagnosticMetricsLabel = GetNode<Label>("DiagnosticMetricsLabel");
         _diagnosticLogLabel = GetNode<Label>("DiagnosticLogLabel");
         _toastContainer = GetNode<VBoxContainer>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/ViewStack/ToastOverlay/ToastContainer");
+        _warningCenterPanel = GetNode<PanelContainer>("WarningCenterPanel");
+        _warningCenterList = GetNode<VBoxContainer>("WarningCenterPanel/WarningMargin/WarningList");
         _pauseButton = GetNode<Button>("HudMargin/HudVBox/TopBar/SpeedButtons/PauseButton");
         _oneXButton = GetNode<Button>("HudMargin/HudVBox/TopBar/SpeedButtons/OneXButton");
         _fourXButton = GetNode<Button>("HudMargin/HudVBox/TopBar/SpeedButtons/FourXButton");
@@ -156,6 +161,14 @@ public partial class Main : Control
         _fleetStatusLabel = GetNode<Label>("FleetStatusLabel");
         _dragTooltipPanel = GetNode<PanelContainer>("DragTooltipPanel");
         _dragTooltipLabel = GetNode<Label>("DragTooltipPanel/DragTooltipLabel");
+        _toastContainer.MouseFilter = MouseFilterEnum.Ignore;
+        _curfewLabel.MouseFilter = MouseFilterEnum.Stop;
+        _curfewLabel.GuiInput += HandleWarningCounterInput;
+        _warningCenterPanel.Visible = false;
+        _warningCenterPanel.MouseFilter = MouseFilterEnum.Stop;
+        _dragTooltipPanel.MouseFilter = MouseFilterEnum.Ignore;
+        _diagnosticMetricsLabel.MouseFilter = MouseFilterEnum.Ignore;
+        _diagnosticLogLabel.MouseFilter = MouseFilterEnum.Ignore;
         RefreshLayoutSizing();
         ConfigureHudButtonFocus();
         RebuildDetailPanelLayout();
@@ -204,7 +217,6 @@ public partial class Main : Control
         _slotBoard.DiagnosticEvent += RecordBoardDiagnosticEvent;
         _towerView.FlightSelected += SelectFlight;
         _recoveryQueuePanel.ConfirmRequested += ConfirmRecoveryQueue;
-        _recoveryQueuePanel.PriorityRequested += GrantPriorityDeparture;
         _recoveryQueuePanel.FlightSelected += SelectFlight;
         _scenarioSelect.ItemSelected += OnScenarioSelected;
 
@@ -234,6 +246,8 @@ public partial class Main : Control
         ApplyCaptureChainLayerIfRequested();
         ApplyCaptureBoardZoomIfRequested();
         ApplyCaptureDragPreviewIfRequested();
+        ApplyCaptureRecoveryQueueDragPreviewIfRequested();
+        ApplyCaptureWarningCenterIfRequested();
         TryShowDaySummary();
         RunNextDayCyclesForCapture();
 
@@ -695,6 +709,8 @@ public partial class Main : Control
             _towerViewButton.Disabled = false;
             _selectedFlightNumber = null;
             _warningEventCount = 0;
+            _warningCenter.Clear();
+            _warningCenterPanel.Visible = false;
             _daySummaryShown = false;
             _daySummaryPanel.Visible = false;
             _activeDiversionRequestId = null;
@@ -965,24 +981,6 @@ public partial class Main : Control
         RefreshViewsAndDetails();
     }
 
-    private void GrantPriorityDeparture(string flightNumber)
-    {
-        if (_session is null)
-        {
-            return;
-        }
-
-        var result = _session.GrantPriorityDeparture(flightNumber);
-        if (!result.Applied)
-        {
-            PushUiToast($"우선 출발 실패: {result.RejectionReason}", isError: true);
-            return;
-        }
-
-        PushUiToast($"우선 출발 지정: {flightNumber} → {result.Assignments[0].AssignedSlot:hh\\:mm}", isError: false);
-        RefreshViewsAndDetails();
-    }
-
     private void AcceptActiveDiversion()
     {
         if (_session is null || string.IsNullOrWhiteSpace(_activeDiversionRequestId))
@@ -1058,6 +1056,7 @@ public partial class Main : Control
         _standPreviews = _session.BuildStandPreviewMap(flightNumber);
         _selectedFlightNumber = flightNumber;
         AddDiagnosticLine($"drag start {flightNumber} ({FindCurrentStandId(flightNumber) ?? "stand ?"})");
+        ShowDragTooltip("↕ 스탠드 변경");
         RefreshViewsAndDetails();
     }
 
@@ -1083,11 +1082,13 @@ public partial class Main : Control
         _slotPreviews = _session.BuildRotationShiftPreviewMap(flightNumber);
         _standPreviews = Array.Empty<StandReassignPreview>();
         _selectedFlightNumber = flightNumber;
+        ShowDragTooltip("↔ 시간 이동");
         RefreshViewsAndDetails();
     }
 
-    private void UpdateDragPreview(TimeSpan? slotTime, Vector2 _)
+    private void UpdateDragPreview(TimeSpan? slotTime, Vector2 position)
     {
+        ShowDragModeBadge(_isRotationShiftDrag ? "↔ 시간 이동" : "↔ 슬롯 배정", position);
         _dragSlotTime = slotTime;
         _dragStandId = null;
         _dragRejectionReason = null;
@@ -1101,8 +1102,9 @@ public partial class Main : Control
         RefreshBoardDragStateOnly();
     }
 
-    private void UpdateStandDragPreview(string? standId, Vector2 _)
+    private void UpdateStandDragPreview(string? standId, Vector2 position)
     {
+        ShowDragModeBadge("↕ 스탠드 변경", position);
         _dragStandId = standId;
         _dragSlotTime = null;
         _dragRejectionReason = null;
@@ -1114,7 +1116,7 @@ public partial class Main : Control
             AddDiagnosticLine(preview is null
                 ? $"stand preview {_dragStandId} -> 거부: preview 없음"
                 : preview.CanApply
-                    ? $"stand preview {_dragStandId} -> 가능 (+{preview.PenaltyMinutes}m)"
+                    ? $"stand preview {_dragStandId} -> 가능 ({FormatPenaltyReason(preview.PenaltyMinutes, preview.PenaltyReason)})"
                     : $"stand preview {_dragStandId} -> 거부: {preview.RejectionReason ?? "이유 없음"}");
         }
         else
@@ -1215,7 +1217,7 @@ public partial class Main : Control
         var result = _session.ApplyStandReassign(_dragFlightNumber, standId);
         if (result.Applied)
         {
-            var suffix = result.PenaltyMinutes > 0 ? $" (+{result.PenaltyMinutes}m)" : string.Empty;
+            var suffix = result.PenaltyMinutes > 0 ? $" ({FormatPenaltyReason(result.PenaltyMinutes, result.PenaltyReason)})" : string.Empty;
             AddDiagnosticLine($"drop 적용: {_dragFlightNumber} -> {standId}{suffix}");
             PushUiToast($"스탠드 재배정 완료: {_dragFlightNumber} → {standId}{suffix}", isError: false);
         }
@@ -1340,7 +1342,7 @@ public partial class Main : Control
         _waitingValueLabel.Text = selectedFlight.WaitingReason is null
             ? "지상 대기 없음"
             : selectedFlight.ExpectedWaitMinutes.HasValue
-                ? $"{FormatWaitingReason(selectedFlight.WaitingReason)}, 예상 {selectedFlight.ExpectedWaitMinutes.Value}분"
+                ? $"{FormatWaitingReason(selectedFlight.WaitingReason)}, {FormatExpectedWait(selectedFlight.ExpectedWaitMinutes.Value)}"
                 : $"{FormatWaitingReason(selectedFlight.WaitingReason)}, 해소 시각 계산 중";
         _passengerValueLabel.Text = BuildPassengerSummary(selectedFlight);
         _satisfactionValueLabel.Text = BuildSatisfactionSummary(selectedFlight);
@@ -1389,7 +1391,10 @@ public partial class Main : Control
             : selectedFlight.CurrentStandType.HasValue
                 ? $"{selectedFlight.CurrentStandId} ({FormatStandType(selectedFlight.CurrentStandType.Value)})"
                 : selectedFlight.CurrentStandId;
-        return $"{selectedFlight.LinkedFlightNumber} / 기체 {selectedFlight.AircraftId} / 스탠드 {standText}";
+        var penaltyText = selectedFlight.CurrentStandType == StandType.Remote
+            ? " / 리모트 — 버스 +10분"
+            : string.Empty;
+        return $"{selectedFlight.LinkedFlightNumber} / 기체 {selectedFlight.AircraftId} / 스탠드 {standText}{penaltyText}";
     }
 
     private static string BuildInboundStatusSummary(BoardFlightSnapshot selectedFlight)
@@ -1419,6 +1424,27 @@ public partial class Main : Control
             _ when string.Equals(waitingReason, "BusQueue", StringComparison.OrdinalIgnoreCase) => "버스 대기",
             _ => waitingReason,
         };
+    }
+
+    private static string FormatExpectedWait(int expectedWaitMinutes)
+    {
+        return expectedWaitMinutes >= 1000
+            ? "해소 시각 계산 중"
+            : $"예상 {expectedWaitMinutes}분";
+    }
+
+    private static string FormatPredictedDelay(int predictedDelayMinutes)
+    {
+        return predictedDelayMinutes >= 1000
+            ? "예상 대기 중"
+            : $"예상 {predictedDelayMinutes}m";
+    }
+
+    private static string FormatPenaltyReason(int penaltyMinutes, string? penaltyReason)
+    {
+        return !string.IsNullOrWhiteSpace(penaltyReason)
+            ? penaltyReason
+            : $"+{penaltyMinutes}m";
     }
 
     private static string BuildPassengerSummary(BoardFlightSnapshot selectedFlight)
@@ -1465,7 +1491,7 @@ public partial class Main : Control
                 }
 
                 return standPreview.PenaltyMinutes > 0
-                    ? $"스탠드 배치 가능: {_dragStandId} / 궁합 페널티 +{standPreview.PenaltyMinutes}m"
+                    ? $"스탠드 배치 가능: {_dragStandId} / {FormatPenaltyReason(standPreview.PenaltyMinutes, standPreview.PenaltyReason)}"
                     : $"스탠드 배치 가능: {_dragStandId} / 정상";
             }
 
@@ -1504,7 +1530,7 @@ public partial class Main : Control
                 var fuel = flight.HoldingBudgetMinutes > 0
                     ? $" / 공중 대기 +{flight.HoldingDelayMinutes}m / 여유 {flight.HoldingRemainingMinutes}m"
                     : string.Empty;
-                return $"{flight.FlightNumber} {(flight.DelayDeltaMinutes > 0 ? "+" : string.Empty)}{flight.DelayDeltaMinutes}m / 예상 {flight.PredictedDelayMinutes}m{threat}{fuel}";
+                return $"{flight.FlightNumber} {(flight.DelayDeltaMinutes > 0 ? "+" : string.Empty)}{flight.DelayDeltaMinutes}m / {FormatPredictedDelay(flight.PredictedDelayMinutes)}{threat}{fuel}";
             })
             .ToArray();
 
@@ -1536,6 +1562,15 @@ public partial class Main : Control
             _towerTracker.ApplyEvents(records);
         }
 
+        foreach (var record in records)
+        {
+            if (_warningCenter.Apply(record))
+            {
+                _warningEventCount = _warningCenter.Count;
+                RefreshWarningCenterPanel();
+            }
+        }
+
         if (_suppressToasts)
         {
             return;
@@ -1557,7 +1592,7 @@ public partial class Main : Control
 
             if (string.Equals(level, "WARN", StringComparison.OrdinalIgnoreCase))
             {
-                _warningEventCount++;
+                _warningEventCount = _warningCenter.Count;
             }
 
             var content = BuildEventToastContent(record, level!);
@@ -1832,6 +1867,74 @@ public partial class Main : Control
         RefreshDiagnosticsOverlay();
     }
 
+    private void HandleWarningCounterInput(InputEvent @event)
+    {
+        if (@event is not InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true })
+        {
+            return;
+        }
+
+        if (_warningCenter.Count <= 0)
+        {
+            _warningCenterPanel.Visible = false;
+            return;
+        }
+
+        RefreshWarningCenterPanel();
+        _warningCenterPanel.Visible = !_warningCenterPanel.Visible;
+        GetViewport().SetInputAsHandled();
+    }
+
+    private void RefreshWarningCenterPanel()
+    {
+        foreach (var child in _warningCenterList.GetChildren())
+        {
+            child.QueueFree();
+        }
+
+        if (_warningCenter.Count == 0)
+        {
+            _warningCenterPanel.Visible = false;
+            return;
+        }
+
+        foreach (var entry in _warningCenter.Entries)
+        {
+            var row = new PanelContainer();
+            row.MouseFilter = MouseFilterEnum.Stop;
+            row.AddThemeStyleboxOverride("panel", CreateFlatPanel(new Color("#111B28"), new Color("#E5A93D")));
+            row.GuiInput += @event =>
+            {
+                if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } &&
+                    !string.IsNullOrWhiteSpace(entry.TargetFlight))
+                {
+                    SelectFlight(entry.TargetFlight);
+                    JumpToFlight(entry.TargetFlight);
+                    _warningCenterPanel.Visible = false;
+                    GetViewport().SetInputAsHandled();
+                }
+            };
+
+            var margin = new MarginContainer();
+            margin.AddThemeConstantOverride("margin_left", 9);
+            margin.AddThemeConstantOverride("margin_top", 7);
+            margin.AddThemeConstantOverride("margin_right", 9);
+            margin.AddThemeConstantOverride("margin_bottom", 7);
+            row.AddChild(margin);
+
+            var text = new Label
+            {
+                Text = $"{entry.Title}\n{entry.Summary}",
+                AutowrapMode = TextServer.AutowrapMode.WordSmart,
+                CustomMinimumSize = new Vector2(292, 0),
+            };
+            text.AddThemeFontSizeOverride("font_size", 12);
+            text.Modulate = new Color("#F4F7FB");
+            margin.AddChild(text);
+            _warningCenterList.AddChild(row);
+        }
+    }
+
     private string BuildMetricsText()
     {
         if (_boardSnapshot is null || _boardSnapshot.Flights.Count == 0)
@@ -1937,6 +2040,14 @@ public partial class Main : Control
         _dragTooltipLabel.Text = message;
         _dragTooltipPanel.Visible = !string.IsNullOrWhiteSpace(message);
         _dragTooltipExpiresAtSeconds = _dragTooltipPanel.Visible ? GetNowSeconds() + 3.0d : null;
+    }
+
+    private void ShowDragModeBadge(string message, Vector2 boardPosition)
+    {
+        _dragTooltipPanel.GlobalPosition = _slotBoard.GlobalPosition + boardPosition + new Vector2(16.0f, 18.0f);
+        _dragTooltipLabel.Text = message;
+        _dragTooltipPanel.Visible = true;
+        _dragTooltipExpiresAtSeconds = null;
     }
 
     private void PruneExpiredDragTooltip()
@@ -2060,6 +2171,36 @@ public partial class Main : Control
         _standPreviews = Array.Empty<StandReassignPreview>();
         _dragRejectionReason = _slotPreviews.FirstOrDefault(item => item.SlotTime == slotTime)?.RejectionReason;
         RefreshViewsAndDetails();
+    }
+
+    private void ApplyCaptureRecoveryQueueDragPreviewIfRequested()
+    {
+        var value = System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_CAPTURE_RECOVERY_DRAG");
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return;
+        }
+
+        var parts = value.Split(':', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Length != 2 ||
+            !int.TryParse(parts[0], out var fromIndex) ||
+            !int.TryParse(parts[1], out var hoverIndex))
+        {
+            return;
+        }
+
+        _recoveryQueuePanel.ShowDragPreviewForCapture(fromIndex, hoverIndex);
+    }
+
+    private void ApplyCaptureWarningCenterIfRequested()
+    {
+        if (!string.Equals(System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_CAPTURE_WARNING_CENTER"), "1", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        RefreshWarningCenterPanel();
+        _warningCenterPanel.Visible = _warningCenter.Count > 0;
     }
 
     private void ApplyCaptureBoardZoomIfRequested()
@@ -2294,6 +2435,17 @@ public partial class Main : Control
                 arrival);
         }
 
+        if (string.Equals(record.Type, "GateHoldReminder", StringComparison.OrdinalIgnoreCase))
+        {
+            var waitMinutes = GetField(record, "waitMinutes");
+            return new ToastContent(
+                $"{icon} {flight} 게이트 대기 장기화",
+                waitMinutes is null
+                    ? "스탠드를 배정하지 못해 지상 대기가 계속되고 있습니다 — 트레이에서 빈 스탠드로 배정하세요"
+                    : $"게이트 대기 {FormatElapsed(int.Parse(waitMinutes, System.Globalization.CultureInfo.InvariantCulture))} 경과 — 트레이에서 빈 스탠드로 배정하세요",
+                flight);
+        }
+
         if (string.Equals(record.Type, "SlotAssignmentRejected", StringComparison.OrdinalIgnoreCase))
         {
             return new ToastContent(
@@ -2306,6 +2458,12 @@ public partial class Main : Control
             $"{icon} {flight} 운항 경고",
             reason ?? "운항 상태를 확인하고 필요하면 재배정하세요.",
             flight);
+    }
+
+    private static string FormatElapsed(int minutes)
+    {
+        var safeMinutes = Math.Max(0, minutes);
+        return $"{safeMinutes / 60}:{safeMinutes % 60:00}";
     }
 
     private static string? GetField(SimEventRecord record, string fieldName)

@@ -43,7 +43,9 @@
 - 인바운드 운항 상태 변화는 `InboundStatusChanged` 를 사용한다. 최소 필드: `flight`, `aircraft`, `status`(`scheduled`/`en-route`/`landed`/`cancelled`), `eta`, `delayMin`.
 - 공중 대기 연료 임박/비상은 `FuelEmergencyWarning`(WARN) / `FuelEmergencyDeclared`(ERROR)를 사용한다. 최소 필드: `flight`, `aircraft`, `holdingMin`, `budgetMin`, `remainingMin`; 비상 선언은 `reputationDelta`, `forcedSlot`을 추가한다.
 - 활주로 혼란 이벤트는 `CapacityForecast` / `RunwayCapacityChanged` / `RunwayClosed` / `AirborneHolding` / `DivertedAway` / `TaxiHold reason=RunwayClosed` / `RunwayReopened` / `GroundStop` / `GroundStopDelayApplied` / `GroundStopReleased` / `RecoveryWave` 를 사용한다. `DivertedAway` 는 `loss`, `RecoveryWave` 는 `affectedFlights` 를 포함해 복구 큐 입력으로 쓴다.
-- 복구 큐 이벤트는 `RecoveryQueueConfirmed` / `RecoveryQueueRejected` / `PriorityDepartureGranted` 를 사용한다. 확정 이벤트는 `flights`(순서 CSV), `assignedCount`, `firstSlot`, `lastSlot`, `affectedFlights` 를 포함하고, 우선 출발은 `flight`, `slot`, `affectedFlights` 를 남긴다.
+- 복구 큐 이벤트는 `RecoveryQueueConfirmed` / `RecoveryQueueRejected` 를 사용한다. 확정 이벤트는 `flights`(순서 CSV), `assignedCount`, `firstSlot`, `lastSlot`, `affectedFlights` 를 포함한다. (`PriorityDepartureGranted` 는 TKT-040에서 드래그 재정렬로 대체되어 폐기 — 2026-07-06)
+- 경고 해소 이벤트(TKT-041): 경고 센터의 자동 제거는 Core 해소 이벤트만 근거로 한다 — `TurnAroundWarningCleared`(준비 여유 회복), `StandOverlapResolved`(겹침 해소, TKT-038 재사용). WARN 발생 이벤트와 같은 식별 필드(편명/기체)를 포함해 발생↔해소 짝이 로그만으로 추적돼야 한다.
+- 장기 홀드 재경고(TKT-049): `GateHoldReminder`(WARN) — 게이트 대기 홀드 30분 경과마다 1회, `flight`/`holdStartedAt`/경과 분 포함.
 - 이벤트 타입/필드를 추가·변경하면 이 문서의 목록도 같은 변경에서 갱신한다.
 
 ## 결정성과 리플레이

@@ -93,6 +93,29 @@ size_flags_horizontal = 3
 layout_mode = 2
 text = "커퓨 - 17:00"
 
+[node name="WarningCenterPanel" type="PanelContainer" parent="."]
+visible = false
+custom_minimum_size = Vector2(324, 0)
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -360.0
+offset_top = 56.0
+offset_right = -18.0
+offset_bottom = 336.0
+
+[node name="WarningMargin" type="MarginContainer" parent="WarningCenterPanel"]
+layout_mode = 2
+theme_override_constants/margin_left = 10
+theme_override_constants/margin_top = 10
+theme_override_constants/margin_right = 10
+theme_override_constants/margin_bottom = 10
+
+[node name="WarningList" type="VBoxContainer" parent="WarningCenterPanel/WarningMargin"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
 [node name="ViewButtons" type="HBoxContainer" parent="HudMargin/HudVBox/TopBar"]
 layout_mode = 2
 theme_override_constants/separation = 6
@@ -207,6 +230,7 @@ offset_left = -296.0
 offset_top = 18.0
 offset_right = -18.0
 offset_bottom = 198.0
+mouse_filter = 2
 theme_override_constants/separation = 8
 
 [node name="DetailPanel" type="PanelContainer" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit"]

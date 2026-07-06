@@ -2,7 +2,7 @@ namespace AirportTycoon.Game.Runtime;
 
 public sealed class RecoveryQueueItem
 {
-    public RecoveryQueueItem(string flightNumber, string rotationId, TimeSpan currentSlot, int delayMinutes, int curfewRemainingMinutes, int downstreamFlightCount, bool isPriorityMarked)
+    public RecoveryQueueItem(string flightNumber, string rotationId, TimeSpan currentSlot, int delayMinutes, int curfewRemainingMinutes, int downstreamFlightCount)
     {
         FlightNumber = flightNumber ?? throw new ArgumentNullException(nameof(flightNumber));
         RotationId = rotationId ?? throw new ArgumentNullException(nameof(rotationId));
@@ -10,7 +10,6 @@ public sealed class RecoveryQueueItem
         DelayMinutes = delayMinutes;
         CurfewRemainingMinutes = curfewRemainingMinutes;
         DownstreamFlightCount = downstreamFlightCount;
-        IsPriorityMarked = isPriorityMarked;
     }
 
     public string FlightNumber { get; }
@@ -25,5 +24,4 @@ public sealed class RecoveryQueueItem
 
     public int DownstreamFlightCount { get; }
 
-    public bool IsPriorityMarked { get; }
 }

@@ -1,0 +1,29 @@
+{
+  "scenarioId": "tkt-041-warning-center",
+  "runwayId": "RWY14R",
+  "startTime": "06:00",
+  "endTime": "08:00",
+  "rotations": [
+    {
+      "rotationId": "ROT-WC-001",
+      "aircraftId": "HL4101",
+      "arrivalFlightNumber": "TW4101",
+      "departureFlightNumber": "TW4102",
+      "arrivalSlotTime": "06:20",
+      "departureSlotTime": "06:55",
+      "minimumTurnaroundMinutes": 35,
+      "lateInboundTriggerTime": "06:05",
+      "lateInboundDelayMinutes": 20,
+      "lateInboundReason": "WarningCenterCapture"
+    },
+    {
+      "rotationId": "ROT-WC-002",
+      "aircraftId": "HL4102",
+      "arrivalFlightNumber": "KE4111",
+      "departureFlightNumber": "KE4112",
+      "arrivalSlotTime": "07:10",
+      "departureSlotTime": "07:50",
+      "minimumTurnaroundMinutes": 35
+    }
+  ]
+}

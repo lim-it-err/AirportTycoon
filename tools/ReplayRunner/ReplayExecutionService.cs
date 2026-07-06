@@ -145,9 +145,6 @@ public sealed class ReplayExecutionService
             case ReplayCommandType.ConfirmRecoveryQueue:
                 simulation.ConfirmRecoveryQueue(command.FlightNumbers);
                 return currentSpeed;
-            case ReplayCommandType.PriorityDeparture:
-                simulation.GrantPriorityDeparture(command.FlightNumber!);
-                return currentSpeed;
             case ReplayCommandType.AcceptDiversion:
                 simulation.AcceptDiversion(command.RequestId!);
                 return currentSpeed;

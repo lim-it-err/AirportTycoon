@@ -7,7 +7,6 @@ public enum ReplayCommandType
     ShiftRotation,
     SetSpeed,
     ConfirmRecoveryQueue,
-    PriorityDeparture,
     AcceptDiversion,
     RejectDiversion,
 }

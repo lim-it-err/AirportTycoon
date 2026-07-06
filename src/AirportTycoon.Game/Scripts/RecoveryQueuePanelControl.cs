@@ -18,14 +18,12 @@ public partial class RecoveryQueuePanelControl : Control
 
     public event Action<IReadOnlyList<string>>? ConfirmRequested;
 
-    public event Action<string>? PriorityRequested;
-
     public event Action<string>? FlightSelected;
 
     public override void _Ready()
     {
         CustomMinimumSize = new Vector2(292.0f, 336.0f);
-        MouseFilter = MouseFilterEnum.Stop;
+        MouseFilter = MouseFilterEnum.Pass;
         Visible = false;
     }
 
@@ -46,19 +44,44 @@ public partial class RecoveryQueuePanelControl : Control
         QueueRedraw();
     }
 
+    public void ShowDragPreviewForCapture(int fromIndex, int hoverIndex)
+    {
+        if (_order.Count == 0)
+        {
+            return;
+        }
+
+        fromIndex = Math.Clamp(fromIndex, 0, _order.Count - 1);
+        hoverIndex = Math.Clamp(hoverIndex, 0, _order.Count - 1);
+        var flight = _order[fromIndex];
+        _order.RemoveAt(fromIndex);
+        _order.Insert(hoverIndex, flight);
+        _dragIndex = hoverIndex;
+        _hoverIndex = hoverIndex;
+        QueueRedraw();
+    }
+
     public override void _GuiInput(InputEvent @event)
     {
         switch (@event)
         {
             case InputEventMouseButton mouseButton when mouseButton.ButtonIndex == MouseButton.Left && mouseButton.Pressed:
                 HandlePress(mouseButton.Position);
+                AcceptEvent();
                 break;
             case InputEventMouseMotion mouseMotion:
                 HandleMotion(mouseMotion.Position);
+                if (_dragIndex.HasValue)
+                {
+                    AcceptEvent();
+                }
+
                 break;
             case InputEventMouseButton mouseButton when mouseButton.ButtonIndex == MouseButton.Left && !mouseButton.Pressed:
                 _dragIndex = null;
+                _hoverIndex = null;
                 QueueRedraw();
+                AcceptEvent();
                 break;
         }
     }
@@ -89,6 +112,8 @@ public partial class RecoveryQueuePanelControl : Control
             DrawRow(item, index);
         }
 
+        DrawInsertionLine();
+
         var confirmRect = GetConfirmRect();
         DrawRect(confirmRect, _isActive ? new Color("#1F4B41") : new Color("#172131"));
         DrawRect(confirmRect, _isActive ? new Color("#5CD6A3") : new Color("#46688F"), false, 1.2f);
@@ -101,15 +126,27 @@ public partial class RecoveryQueuePanelControl : Control
         var isDragging = _dragIndex == index;
         var isHover = _hoverIndex == index;
         DrawRect(rowRect, isDragging ? new Color("#3A2E14") : isHover ? new Color("#142335") : new Color("#0D1420"));
-        DrawRect(rowRect, item.IsPriorityMarked ? new Color("#5CD6A3") : new Color("#24314A"), false, 1.0f);
+        DrawRect(rowRect, isDragging ? new Color("#E5A93D") : new Color("#24314A"), false, isDragging ? 1.8f : 1.0f);
 
-        DrawString(ThemeDB.FallbackFont, new Vector2(rowRect.Position.X + 8.0f, rowRect.Position.Y + 18.0f), $"{index + 1}. {item.FlightNumber}", HorizontalAlignment.Left, rowRect.Size.X - 72.0f, 13, new Color("#F4F7FB"));
+        DrawString(ThemeDB.FallbackFont, new Vector2(rowRect.Position.X + 8.0f, rowRect.Position.Y + 18.0f), $"{index + 1}. {item.FlightNumber}", HorizontalAlignment.Left, rowRect.Size.X - 18.0f, 13, new Color("#F4F7FB"));
         var riskColor = item.CurfewRemainingMinutes <= 60 ? new Color("#F09090") : new Color("#C9D4E5");
         DrawString(ThemeDB.FallbackFont, new Vector2(rowRect.Position.X + 8.0f, rowRect.Position.Y + 36.0f), $"커퓨 -{FormatMinutes(item.CurfewRemainingMinutes)} · 후속 {item.DownstreamFlightCount}편 · 지연 +{item.DelayMinutes}m", HorizontalAlignment.Left, rowRect.Size.X - 18.0f, 10, riskColor);
+    }
 
-        var starRect = GetPriorityRect(index);
-        DrawRect(starRect, item.IsPriorityMarked ? new Color("#1F4B41") : new Color("#182235"));
-        DrawString(ThemeDB.FallbackFont, new Vector2(starRect.Position.X + 8.0f, starRect.Position.Y + 21.0f), "★", HorizontalAlignment.Left, starRect.Size.X, 14, item.IsPriorityMarked ? new Color("#5CD6A3") : new Color("#8EA0BA"));
+    private void DrawInsertionLine()
+    {
+        if (!_dragIndex.HasValue || !_hoverIndex.HasValue)
+        {
+            return;
+        }
+
+        var row = GetRowRect(_hoverIndex.Value);
+        var y = row.Position.Y;
+        DrawLine(
+            new Vector2(row.Position.X, y),
+            new Vector2(row.End.X, y),
+            new Color("#5CD6A3"),
+            2.4f);
     }
 
     private void HandlePress(Vector2 position)
@@ -133,12 +170,6 @@ public partial class RecoveryQueuePanelControl : Control
         }
 
         FlightSelected?.Invoke(item.FlightNumber);
-        if (GetPriorityRect(index.Value).HasPoint(position))
-        {
-            PriorityRequested?.Invoke(item.FlightNumber);
-            return;
-        }
-
         _dragIndex = index.Value;
         _hoverIndex = index.Value;
         QueueRedraw();
@@ -179,12 +210,6 @@ public partial class RecoveryQueuePanelControl : Control
     private Rect2 GetRowRect(int index)
     {
         return new Rect2(Padding, HeaderHeight + index * RowHeight, Size.X - Padding * 2, RowHeight - 6.0f);
-    }
-
-    private Rect2 GetPriorityRect(int index)
-    {
-        var row = GetRowRect(index);
-        return new Rect2(row.End.X - 34.0f, row.Position.Y + 6.0f, 26.0f, 26.0f);
     }
 
     private Rect2 GetConfirmRect()

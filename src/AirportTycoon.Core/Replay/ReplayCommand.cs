@@ -63,13 +63,6 @@ public sealed class ReplayCommand
                 }
 
                 break;
-            case ReplayCommandType.PriorityDeparture:
-                if (string.IsNullOrWhiteSpace(flightNumber))
-                {
-                    throw new ArgumentException("우선 출발 명령에는 항공편 번호가 필요합니다.", nameof(flightNumber));
-                }
-
-                break;
             case ReplayCommandType.AcceptDiversion:
             case ReplayCommandType.RejectDiversion:
                 if (string.IsNullOrWhiteSpace(requestId))

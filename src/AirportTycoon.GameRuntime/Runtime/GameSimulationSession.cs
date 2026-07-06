@@ -17,7 +17,6 @@ public sealed class GameSimulationSession : IDisposable
     private double _pendingRealSeconds;
     private int _deliveredEventCount;
     private SimulationSpeed _resumeSpeed;
-    private string? _priorityDepartureFlightNumber;
 
     public GameSimulationSession(GameSimulationSessionOptions options)
     {
@@ -94,8 +93,7 @@ public sealed class GameSimulationSession : IDisposable
                 flight.SlotTime,
                 flight.DelayMinutes,
                 Math.Max(0, (int)(snapshot.EndTime - flight.SlotTime).TotalMinutes),
-                CountDownstreamRotations(snapshot, flight),
-                string.Equals(_priorityDepartureFlightNumber, flight.FlightNumber, StringComparison.OrdinalIgnoreCase)))
+                CountDownstreamRotations(snapshot, flight)))
             .OrderBy(item => item.CurfewRemainingMinutes)
             .ThenByDescending(item => item.DownstreamFlightCount)
             .ThenByDescending(item => item.DelayMinutes)
@@ -108,17 +106,6 @@ public sealed class GameSimulationSession : IDisposable
     public RecoveryQueueResult ConfirmRecoveryQueue(IEnumerable<string> orderedDepartureFlights)
     {
         return _simulation.ConfirmRecoveryQueue(orderedDepartureFlights);
-    }
-
-    public RecoveryQueueResult GrantPriorityDeparture(string departureFlightNumber)
-    {
-        var result = _simulation.GrantPriorityDeparture(departureFlightNumber);
-        if (result.Applied)
-        {
-            _priorityDepartureFlightNumber = departureFlightNumber;
-        }
-
-        return result;
     }
 
     public IReadOnlyList<DiversionRequestSnapshot> GetDiversionRequests()

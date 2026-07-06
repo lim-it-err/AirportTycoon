@@ -57,7 +57,7 @@ public sealed class Tkt023RecoveryQueueTests
     }
 
     [Fact]
-    public void PriorityDepartureGrantsNextOpenSlotAndRecordsReplay()
+    public void ConfirmRecoveryQueueRecordsOrderedFlightsAndReplays()
     {
         using var temp = new TempWorkspace();
         var scenarioPath = temp.WriteScenario(CreateRecoveryScenarioJson());
@@ -65,20 +65,23 @@ public sealed class Tkt023RecoveryQueueTests
         {
             AdvanceMinutes(session, 39);
 
-            var result = session.GrantPriorityDeparture("QF2302");
+            var result = session.ConfirmRecoveryQueue(new[] { "QF2302", "QF2312", "QF2322" });
 
             Assert.True(result.Applied, result.RejectionReason);
-            Assert.Single(result.Assignments);
+            Assert.Equal(3, result.Assignments.Count);
             Assert.Equal(TimeSpan.FromHours(6) + TimeSpan.FromMinutes(50), result.Assignments[0].AssignedSlot);
+            Assert.Equal("QF2302", result.Assignments[0].FlightNumber);
         }
 
         var replayJson = File.ReadAllText(Path.Combine(temp.Root, "replay.json"));
-        Assert.Contains("\"CommandType\": \"PriorityDeparture\"", replayJson);
-        Assert.Contains("\"FlightNumber\": \"QF2302\"", replayJson);
+        Assert.Contains("\"CommandType\": \"ConfirmRecoveryQueue\"", replayJson);
+        Assert.Contains("\"QF2302\"", replayJson);
+        Assert.Contains("\"QF2312\"", replayJson);
+        Assert.Contains("\"QF2322\"", replayJson);
 
         var replayedLogPath = new ReplayExecutionService().Run(Path.Combine(temp.Root, "replay.json"));
         var replayedLines = File.ReadAllLines(replayedLogPath);
-        Assert.Contains(replayedLines, line => line.Contains("\"type\":\"PriorityDepartureGranted\"") && line.Contains("\"flight\":\"QF2302\""));
+        Assert.Contains(replayedLines, line => line.Contains("\"type\":\"RecoveryQueueConfirmed\"") && line.Contains("\"flights\":\"QF2302,QF2312,QF2322\""));
     }
 
     private static GameSimulationSession CreateSession(TempWorkspace temp, string scenarioPath)

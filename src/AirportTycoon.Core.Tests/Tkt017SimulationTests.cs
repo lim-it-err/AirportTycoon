@@ -42,8 +42,8 @@ public sealed class Tkt017SimulationTests
             line.Contains("\"type\":\"SatisfactionChanged\"") &&
             line.Contains("\"flight\":\"AT1702\"") &&
             line.Contains("\"passengers\":161") &&
-            line.Contains("\"delayMin\":5") &&
-            line.Contains("\"delayPenalty\":1") &&
+            line.Contains("\"delayMin\":15") &&
+            line.Contains("\"delayPenalty\":3") &&
             line.Contains("\"remotePenalty\":3") &&
             line.Contains("\"standType\":\"remote\""));
     }

@@ -35,6 +35,7 @@ public partial class SlotBoardControl : Control
     private string? _pressedFlightNumber;
     private DragKind _pressedDragKind = DragKind.None;
     private bool _pressedFlightLocked;
+    private bool _canSwitchStandDragMode;
     private Vector2 _pressPosition;
     private bool _isDragging;
     private bool _isBoardPanning;
@@ -300,6 +301,7 @@ public partial class SlotBoardControl : Control
         _pressedFlightNumber = hit.FlightNumber;
         _pressedFlightLocked = hit.IsLocked;
         _pressedDragKind = hit.Kind;
+        _canSwitchStandDragMode = hit.Kind == DragKind.Stand;
         _pressPosition = position;
         DiagnosticEvent?.Invoke($"hit {hit.FlightNumber} {hit.Kind} {FormatPosition(position)}");
         FlightSelected?.Invoke(hit.FlightNumber);
@@ -351,24 +353,17 @@ public partial class SlotBoardControl : Control
             }
             else if (_pressedDragKind == DragKind.Stand)
             {
-                var delta = position - _pressPosition;
-                if (Math.Abs(delta.X) >= Math.Abs(delta.Y))
-                {
-                    _pressedDragKind = DragKind.RotationShift;
-                    DiagnosticEvent?.Invoke($"drag start rotation {_pressedFlightNumber}");
-                    RotationShiftDragStarted?.Invoke(_pressedFlightNumber);
-                }
-                else
-                {
-                    DiagnosticEvent?.Invoke($"drag start stand {_pressedFlightNumber}");
-                    StandDragStarted?.Invoke(_pressedFlightNumber);
-                }
+                SwitchStandDragMode(ResolveStandOriginDragKind(position), "start");
             }
             else if (_pressedDragKind == DragKind.WaitingTray)
             {
                 DiagnosticEvent?.Invoke($"drag start waiting {_pressedFlightNumber}");
                 StandDragStarted?.Invoke(_pressedFlightNumber);
             }
+        }
+        else if (_canSwitchStandDragMode)
+        {
+            SwitchStandDragMode(ResolveStandOriginDragKind(position), "mode");
         }
 
         if (_pressedDragKind == DragKind.Slot)
@@ -385,6 +380,40 @@ public partial class SlotBoardControl : Control
         }
 
         return true;
+    }
+
+    private DragKind ResolveStandOriginDragKind(Vector2 position)
+    {
+        var delta = position - _pressPosition;
+        return BoardDragModeResolver.ResolveStandOriginDrag(delta.X, delta.Y, StandRowHeight) == BoardDragMode.StandChange
+            ? DragKind.Stand
+            : DragKind.RotationShift;
+    }
+
+    private void SwitchStandDragMode(DragKind nextKind, string phase)
+    {
+        if (string.IsNullOrWhiteSpace(_pressedFlightNumber) ||
+            nextKind is not (DragKind.Stand or DragKind.RotationShift))
+        {
+            return;
+        }
+
+        if (nextKind == _pressedDragKind && !string.Equals(phase, "start", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        _pressedDragKind = nextKind;
+        if (nextKind == DragKind.Stand)
+        {
+            DiagnosticEvent?.Invoke($"drag {phase} stand {_pressedFlightNumber}");
+            StandDragStarted?.Invoke(_pressedFlightNumber);
+        }
+        else
+        {
+            DiagnosticEvent?.Invoke($"drag {phase} rotation {_pressedFlightNumber}");
+            RotationShiftDragStarted?.Invoke(_pressedFlightNumber);
+        }
     }
 
     private bool HandleMouseReleased(Vector2 position)
@@ -421,6 +450,7 @@ public partial class SlotBoardControl : Control
         _pressedFlightNumber = null;
         _pressedFlightLocked = false;
         _pressedDragKind = DragKind.None;
+        _canSwitchStandDragMode = false;
         _isDragging = false;
         _isBoardPanning = false;
     }
@@ -498,8 +528,8 @@ public partial class SlotBoardControl : Control
             var rect = new Rect2(trayX, top + 8.0f + (waitIndex * 24.0f), LeftLabelWidth - 16.0f, 22.0f);
             DrawRect(rect, new Color("#3A2E14"));
             DrawRect(rect, IsSelected(waitingFlight.ArrivalFlightNumber, waitingFlight.DepartureFlightNumber) ? new Color("#D6E4F8") : new Color("#E5A93D"), false, 1.5f);
-            DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 6.0f, rect.Position.Y + 11.0f), $"⏸ {waitingFlight.ArrivalFlightNumber}", HorizontalAlignment.Left, rect.Size.X - 12.0f, 10, new Color("#F7D693"));
-            DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 6.0f, rect.Position.Y + 20.0f), $"👥 {waitingFlight.PassengerCount} / {waitingFlight.OnboardWaitMinutes}분", HorizontalAlignment.Left, rect.Size.X - 12.0f, 9, new Color("#F7D693"));
+            DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 6.0f, rect.Position.Y + 11.0f), $"⏸ {waitingFlight.WaitingReason} {FormatElapsed(waitingFlight.OnboardWaitMinutes)}", HorizontalAlignment.Left, rect.Size.X - 12.0f, 10, new Color("#F7D693"));
+            DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 6.0f, rect.Position.Y + 20.0f), $"{waitingFlight.ArrivalFlightNumber} · 👥 {waitingFlight.PassengerCount}", HorizontalAlignment.Left, rect.Size.X - 12.0f, 9, new Color("#F7D693"));
             _blockHits.Add(new BlockHit(waitingFlight.ArrivalFlightNumber, rect, false, DragKind.WaitingTray, BuildWaitingTooltip(waitingFlight)));
             waitIndex++;
         }
@@ -538,19 +568,25 @@ public partial class SlotBoardControl : Control
 
         foreach (var preview in _slotPreviews.Values)
         {
-            var x = GetSlotX(preview.SlotTime);
+            var rect = GetRunwaySlotPreviewRect(preview.SlotTime, 1.0f);
             var color = preview.CanApply
                 ? new Color(0.21f, 0.77f, 0.84f, 0.14f)
                 : new Color(0.88f, 0.32f, 0.32f, 0.12f);
-            DrawRect(new Rect2(x + 1.0f, HeaderHeight + 1.0f, SlotMinutes * GetMinuteWidth() - 2.0f, RunwayRowHeight - 2.0f), color);
+            DrawRect(rect, color);
         }
 
         if (_dragSlotTime.HasValue)
         {
-            var x = GetSlotX(_dragSlotTime.Value);
             var frameColor = string.IsNullOrWhiteSpace(_dragRejectionReason) ? new Color("#35C4D7") : new Color("#E05252");
-            DrawRect(new Rect2(x + 1.0f, HeaderHeight + 3.0f, 10.0f, RunwayRowHeight - 6.0f), frameColor, false, 2.0f);
+            DrawRect(GetRunwaySlotPreviewRect(_dragSlotTime.Value, 3.0f), frameColor, false, 2.0f);
         }
+    }
+
+    private Rect2 GetRunwaySlotPreviewRect(TimeSpan slotTime, float insetY)
+    {
+        var width = Math.Max(10.0f, SlotMinutes * GetMinuteWidth());
+        var x = GetSlotX(slotTime) - (width * 0.5f);
+        return new Rect2(x + 1.0f, HeaderHeight + insetY, width - 2.0f, RunwayRowHeight - (insetY * 2.0f));
     }
 
     private void DrawStandPreviewRows()
@@ -588,10 +624,18 @@ public partial class SlotBoardControl : Control
             var previewText = !preview.CanApply
                 ? "점유 중"
                 : preview.PenaltyMinutes > 0
-                    ? $"+{preview.PenaltyMinutes}m"
+                    ? FormatPreviewPenalty(preview)
                     : "정상";
             DrawString(ThemeDB.FallbackFont, new Vector2(rect.End.X - 58.0f, rect.Position.Y + 16.0f), previewText, HorizontalAlignment.Left, 56.0f, 10, preview.CanApply ? new Color("#C9D4E5") : new Color("#F09090"));
         }
+    }
+
+    private static string FormatPreviewPenalty(StandReassignPreview preview)
+    {
+        return !string.IsNullOrWhiteSpace(preview.PenaltyReason) &&
+               preview.PenaltyReason.Contains("버스", StringComparison.OrdinalIgnoreCase)
+            ? $"버스 +{preview.PenaltyMinutes}m"
+            : $"+{preview.PenaltyMinutes}m";
     }
 
     private void DrawPastDim()
@@ -747,11 +791,18 @@ public partial class SlotBoardControl : Control
     {
         var text = $"▶ 다음 {nextFlightNumber}";
         var fontSize = 9;
-        var textSize = ThemeDB.FallbackFont.GetStringSize(text, HorizontalAlignment.Left, -1, fontSize);
-        var rect = new Rect2(standRect.End.X + 5.0f, standRect.GetCenter().Y - 8.0f, textSize.X + 8.0f, 16.0f);
+        var rect = GetNextRotationTagRect(standRect, nextFlightNumber);
         DrawRect(rect, selected ? new Color("#193C49") : new Color(0.08f, 0.12f, 0.18f, 0.80f));
         DrawRect(rect, selected ? new Color("#35C4D7") : new Color("#46688F"), false, selected ? 1.5f : 1.0f);
         DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 4.0f, GetTextBaselineY(rect, fontSize)), text, HorizontalAlignment.Left, rect.Size.X - 8.0f, fontSize, selected ? new Color("#DFF9FF") : new Color("#9FB2CE"));
+        _blockHits.Add(new BlockHit(nextFlightNumber, rect, false, DragKind.Slot, $"다음 로테이션: {nextFlightNumber}"));
+    }
+
+    private Rect2 GetNextRotationTagRect(Rect2 standRect, string nextFlightNumber)
+    {
+        var text = $"▶ 다음 {nextFlightNumber}";
+        var textSize = ThemeDB.FallbackFont.GetStringSize(text, HorizontalAlignment.Left, -1, 9);
+        return new Rect2(standRect.End.X + 5.0f, standRect.GetCenter().Y - 8.0f, textSize.X + 8.0f, 16.0f);
     }
 
     private void DrawDashedLine(Vector2 start, Vector2 end, Color color, float width)
@@ -1234,6 +1285,20 @@ public partial class SlotBoardControl : Control
                     allocation.IsLocked,
                     DragKind.Stand,
                     BuildStandTooltip(allocation, visualStatus));
+
+                var next = FindNextRotationFlight(allocation);
+                var selected = next is not null &&
+                               (IsSelected(allocation.ArrivalFlightNumber, allocation.DepartureFlightNumber) ||
+                                IsSelected(next.FlightNumber, next.LinkedFlightNumber));
+                if (next is not null && (_showAllChains || selected))
+                {
+                    yield return new BlockHit(
+                        next.FlightNumber,
+                        GetNextRotationTagRect(GetStandBlockRect(index, allocation), next.FlightNumber),
+                        false,
+                        DragKind.Slot,
+                        $"다음 로테이션: {next.FlightNumber}");
+                }
             }
         }
     }
@@ -1294,7 +1359,13 @@ public partial class SlotBoardControl : Control
 
     private static string BuildWaitingTooltip(BoardWaitingFlightSnapshot waitingFlight)
     {
-        return $"{waitingFlight.ArrivalFlightNumber} · {waitingFlight.WaitingReason} · 기내대기 +{waitingFlight.OnboardWaitMinutes}m";
+        return $"{waitingFlight.ArrivalFlightNumber} · {waitingFlight.WaitingReason} {FormatElapsed(waitingFlight.OnboardWaitMinutes)} · 기내 대기";
+    }
+
+    private static string FormatElapsed(int minutes)
+    {
+        var safeMinutes = Math.Max(0, minutes);
+        return $"{safeMinutes / 60}:{safeMinutes % 60:00}";
     }
 
     private static string FormatDelayDelta(int delayMinutes)
@@ -1406,10 +1477,11 @@ public partial class SlotBoardControl : Control
             return;
         }
 
+        var maxWait = _snapshot.WaitingFlights.Max(flight => flight.OnboardWaitMinutes);
         var extraText = _snapshot.WaitingFlights.Count > 1
             ? $" · +{_snapshot.WaitingFlights.Count - 1}"
             : string.Empty;
-        DrawString(ThemeDB.FallbackFont, new Vector2(stickyLeft + 12.0f, top + Math.Min(39.0f, WaitingTrayHeight * 0.82f)), $"대기 {_snapshot.WaitingFlights.Count}편{extraText}", HorizontalAlignment.Left, LeftLabelWidth - 24.0f, 10, new Color("#F7D693"));
+        DrawString(ThemeDB.FallbackFont, new Vector2(stickyLeft + 12.0f, top + Math.Min(39.0f, WaitingTrayHeight * 0.82f)), $"대기 {_snapshot.WaitingFlights.Count}편 · 최장 {FormatElapsed(maxWait)}{extraText}", HorizontalAlignment.Left, LeftLabelWidth - 24.0f, 10, new Color("#F7D693"));
     }
 
     private void DrawStickyStandLabels(float stickyLeft)

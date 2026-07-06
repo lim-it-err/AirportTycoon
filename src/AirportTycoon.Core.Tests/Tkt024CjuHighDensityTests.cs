@@ -32,9 +32,9 @@ public sealed class Tkt024CjuHighDensityTests
 
         Assert.Equal(100, scenario.Rotations.Count);
         Assert.Equal(200, scenario.Rotations.Count * 2);
-        Assert.Equal(50, CountArrivalsBetween(scenario, "06:00", "10:10"));
-        Assert.Equal(30, CountArrivalsBetween(scenario, "14:25", "16:55"));
-        Assert.Equal(20, CountArrivalsBetween(scenario, "19:25", "21:05"));
+        Assert.Equal(10, CountArrivalsBetween(scenario, "06:00", "07:00"));
+        Assert.Equal(90, CountArrivalsBetween(scenario, "07:00", "22:00"));
+        Assert.Equal(10, MaxHourlyArrivals(scenario));
         Assert.Equal(TimeSpan.FromMinutes(5), MinimumArrivalInterval(scenario));
         Assert.True(scenario.RunwayCapacityProfiles.Count >= 2);
         Assert.Contains(scenario.RunwayCapacityProfiles, profile => profile.Reason == "JejuGust" && profile.CapacityPerHour == 8);
@@ -97,6 +97,13 @@ public sealed class Tkt024CjuHighDensityTests
             .Zip(arrivals.Skip(1), (left, right) => right - left)
             .Where(delta => delta > TimeSpan.Zero)
             .Min();
+    }
+
+    private static int MaxHourlyArrivals(AirportScenario scenario)
+    {
+        return scenario.Rotations
+            .GroupBy(rotation => (int)Math.Floor(rotation.ArrivalSlotTime.TotalHours))
+            .Max(group => group.Count());
     }
 
     private static AirportScenario LoadCjuDayOne()

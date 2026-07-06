@@ -257,15 +257,15 @@ public partial class TowerViewControl : Control
 
             var label = stand.StandType switch
             {
-                StandType.ContactDouble => $"{stand.StandId} ⊫ 대형기",
-                StandType.Remote => $"{stand.StandId} 🚌 버스",
-                _ => $"{stand.StandId} 일반",
+                StandType.ContactDouble => $"{stand.StandId} ⊫",
+                StandType.Remote => $"{stand.StandId} 🚌",
+                _ => stand.StandId,
             };
-            DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 6.0f, rect.Position.Y + 13.0f), label, HorizontalAlignment.Left, rect.Size.X - 12.0f, 11, new Color("#9FB2CE"));
+            DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 6.0f, rect.Position.Y + 13.0f), label, HorizontalAlignment.Left, rect.Size.X - 12.0f, 10, new Color("#9FB2CE"));
 
             if (!string.IsNullOrWhiteSpace(stand.OccupiedFlightNumber))
             {
-                DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 6.0f, rect.Position.Y + 28.0f), stand.OccupiedFlightNumber, HorizontalAlignment.Left, rect.Size.X - 12.0f, 10, new Color("#DCE6F5"));
+                DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 6.0f, rect.Position.Y + 28.0f), AbbreviateTowerLabel(stand.OccupiedFlightNumber), HorizontalAlignment.Left, rect.Size.X - 12.0f, 9, new Color("#DCE6F5"));
             }
 
             if (boardStand?.HasBusQueue == true)
@@ -284,6 +284,11 @@ public partial class TowerViewControl : Control
 
             _standHits.Add(new StandHit(rect, stand.OccupiedFlightNumber));
         }
+    }
+
+    private static string AbbreviateTowerLabel(string value)
+    {
+        return value.Length <= 6 ? value : value[..6];
     }
 
     private void DrawBuses()
@@ -358,11 +363,16 @@ public partial class TowerViewControl : Control
             }
 
             var waitText = ResolveWaitText(aircraft, flightSnapshot);
-            var labelRect = new Rect2(center.X - 54.0f, center.Y + 14.0f, 108.0f, waitText is not null ? 34.0f : 18.0f);
+            var labelWidth = waitText is not null ? 148.0f : 108.0f;
+            var labelRect = new Rect2(center.X - (labelWidth * 0.5f), center.Y + 14.0f, labelWidth, waitText is not null ? 34.0f : 18.0f);
             if (waitText is not null)
             {
                 labelRect = ResolveWaitingLabelRect(labelRect, waitingLabelRects);
                 waitingLabelRects.Add(labelRect);
+            }
+            else
+            {
+                labelRect = ClampLabelRect(labelRect);
             }
 
             DrawRect(labelRect, new Color(0.04f, 0.06f, 0.10f, 0.82f));
@@ -584,17 +594,40 @@ public partial class TowerViewControl : Control
 
     private static string? ResolveWaitText(TowerAircraftVisual aircraft, BoardFlightSnapshot? flightSnapshot)
     {
-        if (!string.IsNullOrWhiteSpace(aircraft.WaitingReason))
+        var reason = !string.IsNullOrWhiteSpace(flightSnapshot?.WaitingReason)
+            ? flightSnapshot.WaitingReason
+            : aircraft.WaitingReason;
+        if (string.IsNullOrWhiteSpace(reason))
         {
-            return aircraft.WaitingReason;
+            return null;
         }
 
-        return flightSnapshot?.WaitingReason;
+        var text = FormatWaitingReason(reason);
+        return flightSnapshot is not null && string.Equals(text, "게이트 대기", StringComparison.OrdinalIgnoreCase)
+            ? $"{text} {FormatElapsed(flightSnapshot.OnboardWaitMinutes)}"
+            : text;
     }
 
-    private static Rect2 ResolveWaitingLabelRect(Rect2 baseRect, IReadOnlyList<Rect2> existingRects)
+    private static string FormatWaitingReason(string waitingReason)
     {
-        var candidate = baseRect;
+        return waitingReason switch
+        {
+            _ when string.Equals(waitingReason, "NoGateAvailable", StringComparison.OrdinalIgnoreCase) => "게이트 대기",
+            _ when string.Equals(waitingReason, "StandOverlapMaterialized", StringComparison.OrdinalIgnoreCase) => "게이트 대기",
+            _ when string.Equals(waitingReason, "BusQueue", StringComparison.OrdinalIgnoreCase) => "버스 대기",
+            _ => waitingReason,
+        };
+    }
+
+    private static string FormatElapsed(int minutes)
+    {
+        var safeMinutes = Math.Max(0, minutes);
+        return $"{safeMinutes / 60}:{safeMinutes % 60:00}";
+    }
+
+    private Rect2 ResolveWaitingLabelRect(Rect2 baseRect, IReadOnlyList<Rect2> existingRects)
+    {
+        var candidate = ClampLabelRect(baseRect);
         for (var attempt = 0; attempt < 6; attempt++)
         {
             if (existingRects.All(rect => !rect.Intersects(candidate)))
@@ -603,10 +636,17 @@ public partial class TowerViewControl : Control
             }
 
             var horizontalOffset = attempt % 2 == 0 ? 42.0f : -42.0f;
-            candidate = new Rect2(baseRect.Position + new Vector2(horizontalOffset, 16.0f * (attempt + 1)), baseRect.Size);
+            candidate = ClampLabelRect(new Rect2(baseRect.Position + new Vector2(horizontalOffset, 16.0f * (attempt + 1)), baseRect.Size));
         }
 
         return candidate;
+    }
+
+    private Rect2 ClampLabelRect(Rect2 rect)
+    {
+        var x = Math.Clamp(rect.Position.X, 4.0f, Math.Max(4.0f, Size.X - rect.Size.X - 4.0f));
+        var y = Math.Clamp(rect.Position.Y, 4.0f, Math.Max(4.0f, Size.Y - rect.Size.Y - 4.0f));
+        return new Rect2(x, y, rect.Size);
     }
 
     private void DrawCenteredText(string text)
