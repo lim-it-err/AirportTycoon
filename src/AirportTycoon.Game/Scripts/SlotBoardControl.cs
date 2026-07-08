@@ -7,13 +7,8 @@ namespace AirportTycoon.Game.Scripts;
 public partial class SlotBoardControl : Control
 {
     private const float LeftLabelWidth = 148.0f;
-    private const float BaseHeaderHeight = 32.0f;
-    private const float BaseRunwayRowHeight = 64.0f;
-    private const float BaseWaitingTrayHeight = 34.0f;
-    private const float BaseStandRowHeight = 56.0f;
     private const float BaseBlockHeight = 22.0f;
     private const float BaseLanePadding = 8.0f;
-    private const float BoardBottomPadding = 16.0f;
     private const float DragThreshold = 5.0f;
     private const float SlotMinutes = 5.0f;
     private const float FullLabelBlockWidth = 96.0f;
@@ -42,20 +37,20 @@ public partial class SlotBoardControl : Control
     private Vector2 _lastPanPosition;
     private float _horizontalViewportOffset;
     private BoardZoomLevel _zoom = BoardZoomLevel.ThreeHours;
-    private BoardRowLayout? _drawRowLayout;
-    private BoardRowLayout? _dragRowLayout;
+    private BoardLayout? _drawLayout;
+    private BoardLayout? _dragLayout;
 
-    private float HeaderHeight => BaseHeaderHeight;
+    private float HeaderHeight => GetActiveLayout().HeaderHeight;
 
-    private float RunwayRowHeight => GetActiveRowLayout().RunwayRowHeight;
+    private float RunwayRowHeight => GetActiveLayout().RunwayRowHeight;
 
-    private float WaitingTrayHeight => GetActiveRowLayout().WaitingTrayHeight;
+    private float WaitingTrayHeight => GetActiveLayout().WaitingTrayHeight;
 
-    private float StandRowHeight => GetActiveRowLayout().StandRowHeight;
+    private float StandRowHeight => GetActiveLayout().StandRowHeight;
 
     private float BlockHeight => Math.Max(18.0f, Math.Min(30.0f, StandRowHeight * 0.52f));
 
-    private float LanePadding => Math.Max(5.0f, BaseLanePadding * GetActiveRowLayout().RowScale);
+    private float LanePadding => Math.Max(5.0f, BaseLanePadding * GetActiveLayout().RowScale);
 
     public event Action<string>? FlightSelected;
     public event Action<string>? DragStarted;
@@ -192,7 +187,7 @@ public partial class SlotBoardControl : Control
                 ReleasePointerState();
                 return;
             case InputEventMouseButton mouseButton when mouseButton.ButtonIndex == MouseButton.Left && mouseButton.Pressed:
-                DiagnosticEvent?.Invoke($"input gui left down {FormatPosition(mouseButton.Position)}");
+                DiagnosticEvent?.Invoke($"input gui left down local={FormatPosition(mouseButton.Position)}");
                 UpdateBlockTooltip(mouseButton.Position);
                 if (HandleMousePressed(mouseButton.Position))
                 {
@@ -209,7 +204,7 @@ public partial class SlotBoardControl : Control
 
                 break;
             case InputEventMouseButton mouseButton when mouseButton.ButtonIndex == MouseButton.Left && !mouseButton.Pressed:
-                DiagnosticEvent?.Invoke($"input gui left up {FormatPosition(mouseButton.Position)}");
+                DiagnosticEvent?.Invoke($"input gui left up local={FormatPosition(mouseButton.Position)}");
                 UpdateBlockTooltip(mouseButton.Position);
                 if (HandleMouseReleased(mouseButton.Position))
                 {
@@ -224,7 +219,7 @@ public partial class SlotBoardControl : Control
     {
         if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Left } mouseButton)
         {
-            DiagnosticEvent?.Invoke($"input raw left {(mouseButton.Pressed ? "down" : "up")} {FormatPosition(mouseButton.Position)}");
+            DiagnosticEvent?.Invoke($"input raw left {(mouseButton.Pressed ? "down" : "up")} win={FormatPosition(mouseButton.Position)} local={FormatPosition(ToLocalDiagnosticPosition(mouseButton.Position))}");
         }
 
         if (@event is InputEventMouseMotion motion &&
@@ -262,11 +257,11 @@ public partial class SlotBoardControl : Control
 
     public override void _Draw()
     {
-        var startedAt = Time.GetTicksUsec();
+            var startedAt = Time.GetTicksUsec();
         try
         {
             RefreshMinimumSize();
-            _drawRowLayout = _snapshot is null ? null : CaptureRowLayout();
+            _drawLayout = _snapshot is null ? null : CaptureLayout();
             DrawPanel();
 
             if (_snapshot is null)
@@ -298,6 +293,11 @@ public partial class SlotBoardControl : Control
         }
     }
 
+    private Vector2 ToLocalDiagnosticPosition(Vector2 viewportPosition)
+    {
+        return GetGlobalTransformWithCanvas().AffineInverse() * viewportPosition;
+    }
+
     private bool HandleMousePressed(Vector2 position)
     {
         var hit = FindBlock(position);
@@ -317,7 +317,7 @@ public partial class SlotBoardControl : Control
         _pressedDragKind = hit.Kind;
         _canSwitchStandDragMode = hit.Kind == DragKind.Stand;
         _pressPosition = position;
-        _dragRowLayout = CaptureRowLayout();
+        _dragLayout = CaptureLayout();
         DiagnosticEvent?.Invoke($"hit {hit.FlightNumber} {hit.Kind} {FormatPosition(position)} {FormatRowLayout()}");
         FlightSelected?.Invoke(hit.FlightNumber);
         return true;
@@ -466,7 +466,7 @@ public partial class SlotBoardControl : Control
         _pressedFlightLocked = false;
         _pressedDragKind = DragKind.None;
         _canSwitchStandDragMode = false;
-        _dragRowLayout = null;
+        _dragLayout = null;
         _isDragging = false;
         _isBoardPanning = false;
     }
@@ -1235,10 +1235,10 @@ public partial class SlotBoardControl : Control
             return null;
         }
 
+        var layout = GetActiveLayout();
         for (var index = 0; index < _snapshot.Stands.Count; index++)
         {
-            var top = GetStandRowTop(index);
-            if (position.Y >= top && position.Y <= top + StandRowHeight)
+            if (layout.ContainsStandY(index, position.Y))
             {
                 return _snapshot.Stands[index].StandId;
             }
@@ -1249,7 +1249,7 @@ public partial class SlotBoardControl : Control
 
     private float GetStandRowTop(int index)
     {
-        return HeaderHeight + RunwayRowHeight + WaitingTrayHeight + (index * StandRowHeight);
+        return GetActiveLayout().GetStandRowTop(index);
     }
 
     private BlockHit? FindBlock(Vector2 position)
@@ -1354,7 +1354,7 @@ public partial class SlotBoardControl : Control
 
     private string FormatRowLayout()
     {
-        var layout = GetActiveRowLayout();
+        var layout = GetActiveLayout();
         return $"sizeY={Size.Y:F1},rowH={layout.StandRowHeight:F1},runwayH={layout.RunwayRowHeight:F1},trayH={layout.WaitingTrayHeight:F1}";
     }
 
@@ -1551,54 +1551,26 @@ public partial class SlotBoardControl : Control
         }
 
         var totalMinutes = (float)(_snapshot.EndTime - _snapshot.StartTime).TotalMinutes;
-        CustomMinimumSize = new Vector2(LeftLabelWidth + totalMinutes * GetMinuteWidth() + 48.0f, 220.0f);
+        var minimumLayout = BoardLayout.CreateMinimum(_snapshot.Stands.Count);
+        CustomMinimumSize = new Vector2(
+            LeftLabelWidth + totalMinutes * GetMinuteWidth() + 48.0f,
+            minimumLayout.ContentHeight);
     }
 
-    private BoardRowLayout GetActiveRowLayout()
+    private BoardLayout GetActiveLayout()
     {
-        return _dragRowLayout ?? _drawRowLayout ?? CaptureRowLayout();
+        return _dragLayout ?? _drawLayout ?? CaptureLayout();
     }
 
-    private BoardRowLayout CaptureRowLayout()
+    private BoardLayout CaptureLayout()
     {
-        var rowScale = CalculateRowScale(Size.Y);
-        var runwayRowHeight = Math.Max(48.0f, BaseRunwayRowHeight * rowScale);
-        var waitingTrayHeight = Math.Max(28.0f, BaseWaitingTrayHeight * rowScale);
-        var standRowHeight = CalculateStandRowHeight(Size.Y, rowScale, runwayRowHeight, waitingTrayHeight);
-        return new BoardRowLayout(rowScale, runwayRowHeight, waitingTrayHeight, standRowHeight);
-    }
-
-    private float CalculateRowScale(float viewportHeight)
-    {
-        if (_snapshot is null || viewportHeight <= 0.0f)
+        if (_snapshot is null)
         {
-            return 1.0f;
+            return BoardLayout.CreateMinimum(0);
         }
 
-        var available = Math.Max(160.0f, viewportHeight - HeaderHeight - BoardBottomPadding);
-        var natural = BaseRunwayRowHeight + BaseWaitingTrayHeight + (_snapshot.Stands.Count * BaseStandRowHeight);
-        if (natural <= 0.0f)
-        {
-            return 1.0f;
-        }
-
-        return Math.Min(1.0f, Math.Max(0.64f, available / natural));
-    }
-
-    private float CalculateStandRowHeight(
-        float viewportHeight,
-        float rowScale,
-        float runwayRowHeight,
-        float waitingTrayHeight)
-    {
-        if (_snapshot is null || _snapshot.Stands.Count == 0 || viewportHeight <= 0.0f)
-        {
-            return Math.Max(38.0f, BaseStandRowHeight * rowScale);
-        }
-
-        var available = Math.Max(160.0f, viewportHeight - HeaderHeight - BoardBottomPadding);
-        var remaining = available - runwayRowHeight - waitingTrayHeight;
-        return Math.Max(38.0f, Math.Min(68.0f, remaining / _snapshot.Stands.Count));
+        var minimumHeight = BoardLayout.CreateMinimum(_snapshot.Stands.Count).ContentHeight;
+        return BoardLayout.Create(Math.Max(Size.Y, minimumHeight), _snapshot.Stands.Count);
     }
 
     private float GetMinuteWidth()
@@ -1619,12 +1591,6 @@ public partial class SlotBoardControl : Control
     private sealed record ChainPoint(TimeSpan Time, Vector2 Position);
 
     private sealed record BlockHit(string FlightNumber, Rect2 Rect, bool IsLocked, DragKind Kind, string Tooltip);
-
-    private sealed record BoardRowLayout(
-        float RowScale,
-        float RunwayRowHeight,
-        float WaitingTrayHeight,
-        float StandRowHeight);
 
     private enum BlockPresentation
     {
