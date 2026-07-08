@@ -1,0 +1,118 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/TitleScreenControl.cs" id="1_title"]
+
+[node name="TitleScreen" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 0
+script = ExtResource("1_title")
+
+[node name="Backdrop" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.0313726, 0.0470588, 0.0666667, 1)
+
+[node name="Root" type="CenterContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Panel" type="PanelContainer" parent="Root"]
+custom_minimum_size = Vector2(680, 520)
+layout_mode = 2
+
+[node name="Margin" type="MarginContainer" parent="Root/Panel"]
+layout_mode = 2
+theme_override_constants/margin_left = 44
+theme_override_constants/margin_top = 38
+theme_override_constants/margin_right = 44
+theme_override_constants/margin_bottom = 34
+
+[node name="Content" type="VBoxContainer" parent="Root/Panel/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="KickerLabel" type="Label" parent="Root/Panel/Margin/Content"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+text = "OPERATIONS DESK"
+horizontal_alignment = 1
+
+[node name="TitleLabel" type="Label" parent="Root/Panel/Margin/Content"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 52
+text = "AIRPORT TYCOON"
+horizontal_alignment = 1
+
+[node name="SubtitleLabel" type="Label" parent="Root/Panel/Margin/Content"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "하루를 설계하고, 지연을 흡수하고, 공항의 평판을 키우세요."
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="ContinueSummaryLabel" type="Label" parent="Root/Panel/Margin/Content"]
+visible = false
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+text = "저장된 캠페인 없음"
+horizontal_alignment = 1
+
+[node name="Actions" type="VBoxContainer" parent="Root/Panel/Margin/Content"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 10
+alignment = 1
+
+[node name="ContinueButton" type="Button" parent="Root/Panel/Margin/Content/Actions"]
+visible = false
+custom_minimum_size = Vector2(260, 42)
+focus_mode = 0
+layout_mode = 2
+text = "이어하기"
+
+[node name="NewCampaignButton" type="Button" parent="Root/Panel/Margin/Content/Actions"]
+custom_minimum_size = Vector2(260, 42)
+focus_mode = 0
+layout_mode = 2
+text = "새 캠페인"
+
+[node name="FreeDayButton" type="Button" parent="Root/Panel/Margin/Content/Actions"]
+custom_minimum_size = Vector2(260, 42)
+focus_mode = 0
+layout_mode = 2
+text = "자유 하루"
+
+[node name="QuitButton" type="Button" parent="Root/Panel/Margin/Content/Actions"]
+custom_minimum_size = Vector2(260, 42)
+focus_mode = 0
+layout_mode = 2
+text = "종료"
+
+[node name="VersionLabel" type="Label" parent="."]
+layout_mode = 1
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -176.0
+offset_top = -34.0
+offset_right = -24.0
+offset_bottom = -12.0
+grow_horizontal = 0
+grow_vertical = 0
+text = "v0.0.0"
+horizontal_alignment = 2

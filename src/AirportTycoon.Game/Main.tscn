@@ -1,8 +1,11 @@
-[gd_scene load_steps=4 format=3]
+[gd_scene load_steps=7 format=3]
 
 [ext_resource type="Script" path="res://Scripts/Main.cs" id="1_t62p8"]
 [ext_resource type="Script" path="res://Scripts/SlotBoardControl.cs" id="2_xs0f5"]
 [ext_resource type="Script" path="res://Scripts/TowerViewControl.cs" id="3_qp6kc"]
+[ext_resource type="PackedScene" path="res://Screens/TitleScreen.tscn" id="4_title"]
+[ext_resource type="PackedScene" path="res://Screens/AirportSelectScreen.tscn" id="5_airport"]
+[ext_resource type="PackedScene" path="res://Screens/DayBriefingScreen.tscn" id="6_brief"]
 
 [node name="Main" type="Control"]
 layout_mode = 3
@@ -402,3 +405,11 @@ offset_right = 780.0
 offset_bottom = -14.0
 text = "🚌 --/-- 운행중 · 대기 큐 --편"
 horizontal_alignment = 2
+
+[node name="TitleScreen" parent="." instance=ExtResource("4_title")]
+
+[node name="AirportSelectScreen" parent="." instance=ExtResource("5_airport")]
+visible = false
+
+[node name="DayBriefingScreen" parent="." instance=ExtResource("6_brief")]
+visible = false
