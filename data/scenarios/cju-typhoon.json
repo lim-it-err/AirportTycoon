@@ -1,0 +1,57 @@
+{
+  "scenarioId": "cju-typhoon",
+  "runwayId": "RWY07",
+  "startTime": "06:00",
+  "endTime": "23:00",
+  "busFleet": { "count": 6, "roundTripMinutes": 10 },
+  "stands": [
+    { "standId": "G1", "type": "contact-single" },
+    { "standId": "G2", "type": "contact-single" },
+    { "standId": "G3", "type": "contact-single" },
+    { "standId": "G4", "type": "contact-single" },
+    { "standId": "G5", "type": "contact-single" },
+    { "standId": "G6", "type": "contact-single" },
+    { "standId": "G7", "type": "contact-single" },
+    { "standId": "G8", "type": "contact-double" },
+    { "standId": "R1", "type": "remote" },
+    { "standId": "R2", "type": "remote" },
+    { "standId": "R3", "type": "remote" },
+    { "standId": "R4", "type": "remote" }
+  ],
+  "runwayCapacityProfiles": [
+    { "startTime": "15:00", "endTime": "17:00", "capacityPerHour": 8, "forecastLeadMinutes": 45, "reason": "TyphoonOuterBand" },
+    { "startTime": "17:00", "endTime": "20:00", "capacityPerHour": 5, "forecastLeadMinutes": 60, "reason": "TyphoonApproach" }
+  ],
+  "groundStops": [
+    { "startTime": "15:20", "endTime": "18:20", "origin": "KE", "delayMinutes": 35, "reason": "TyphoonFlowControl" },
+    { "startTime": "15:35", "endTime": "18:30", "origin": "OZ", "delayMinutes": 32, "reason": "TyphoonFlowControl" },
+    { "startTime": "16:00", "endTime": "19:00", "origin": "7C", "delayMinutes": 38, "reason": "TyphoonFlowControl" }
+  ],
+  "diversionRequests": [
+    { "requestId": "DIV-TYP-001", "requestTime": "15:35", "origin": "PUS", "aircraftType": "B738", "passengerCount": 168, "fuelDeadline": "15:55", "arrivalFlightNumber": "DV6001", "aircraftId": "HLTYD1" },
+    { "requestId": "DIV-TYP-002", "requestTime": "16:05", "origin": "TAE", "aircraftType": "A321", "passengerCount": 184, "fuelDeadline": "16:25", "arrivalFlightNumber": "DV6003", "aircraftId": "HLTYD2" },
+    { "requestId": "DIV-TYP-003", "requestTime": "16:35", "origin": "CJJ", "aircraftType": "B738", "passengerCount": 171, "fuelDeadline": "16:55", "arrivalFlightNumber": "DV6005", "aircraftId": "HLTYD3" },
+    { "requestId": "DIV-TYP-004", "requestTime": "17:05", "origin": "MWX", "aircraftType": "B738", "passengerCount": 162, "fuelDeadline": "17:25", "arrivalFlightNumber": "DV6007", "aircraftId": "HLTYD4" },
+    { "requestId": "DIV-TYP-005", "requestTime": "17:35", "origin": "KWJ", "aircraftType": "A321", "passengerCount": 190, "fuelDeadline": "17:55", "arrivalFlightNumber": "DV6009", "aircraftId": "HLTYD5" }
+  ],
+  "rotations": [
+    { "rotationId": "ROT-TYP-001", "aircraftId": "HLT001", "aircraftType": "B738", "arrivalFlightNumber": "KE6201", "departureFlightNumber": "KE6202", "arrivalSlotTime": "14:00", "departureSlotTime": "15:05", "minimumTurnaroundMinutes": 35, "randomArrivalDelayMaxMinutes": 8, "loadFactor": 0.82, "holdingBudgetMinutes": 28 },
+    { "rotationId": "ROT-TYP-002", "aircraftId": "HLT002", "aircraftType": "A321", "arrivalFlightNumber": "OZ6203", "departureFlightNumber": "OZ6204", "arrivalSlotTime": "14:15", "departureSlotTime": "15:20", "minimumTurnaroundMinutes": 35, "randomArrivalDelayMaxMinutes": 9, "loadFactor": 0.83, "holdingBudgetMinutes": 26 },
+    { "rotationId": "ROT-TYP-003", "aircraftId": "HLT003", "aircraftType": "B738", "arrivalFlightNumber": "7C6205", "departureFlightNumber": "7C6206", "arrivalSlotTime": "14:30", "departureSlotTime": "15:35", "minimumTurnaroundMinutes": 35, "randomArrivalDelayMaxMinutes": 10, "loadFactor": 0.84, "holdingBudgetMinutes": 24 },
+    { "rotationId": "ROT-TYP-004", "aircraftId": "HLT004", "aircraftType": "A321", "arrivalFlightNumber": "LJ6207", "departureFlightNumber": "LJ6208", "arrivalSlotTime": "14:45", "departureSlotTime": "15:50", "minimumTurnaroundMinutes": 35, "lateInboundTriggerTime": "14:40", "lateInboundDelayMinutes": 22, "lateInboundReason": "TyphoonOuterBand", "loadFactor": 0.85, "holdingBudgetMinutes": 22 },
+    { "rotationId": "ROT-TYP-005", "aircraftId": "HLT005", "aircraftType": "B738", "arrivalFlightNumber": "TW6209", "departureFlightNumber": "TW6210", "arrivalSlotTime": "15:00", "departureSlotTime": "16:05", "minimumTurnaroundMinutes": 35, "randomArrivalDelayMaxMinutes": 12, "loadFactor": 0.86, "holdingBudgetMinutes": 20 },
+    { "rotationId": "ROT-TYP-006", "aircraftId": "HLT006", "aircraftType": "B738", "arrivalFlightNumber": "BX6211", "departureFlightNumber": "BX6212", "arrivalSlotTime": "15:15", "departureSlotTime": "16:25", "minimumTurnaroundMinutes": 35, "lateInboundTriggerTime": "15:00", "lateInboundDelayMinutes": 28, "lateInboundReason": "TyphoonArrivalSlip", "loadFactor": 0.87, "holdingBudgetMinutes": 18 },
+    { "rotationId": "ROT-TYP-007", "aircraftId": "HLT007", "aircraftType": "B738", "arrivalFlightNumber": "KE6213", "departureFlightNumber": "KE6214", "arrivalSlotTime": "15:30", "departureSlotTime": "16:35", "minimumTurnaroundMinutes": 35, "randomArrivalDelayMaxMinutes": 14, "loadFactor": 0.88, "holdingBudgetMinutes": 18 },
+    { "rotationId": "ROT-TYP-008", "aircraftId": "HLT008", "aircraftType": "A321", "arrivalFlightNumber": "OZ6215", "departureFlightNumber": "OZ6216", "arrivalSlotTime": "15:45", "departureSlotTime": "16:50", "minimumTurnaroundMinutes": 35, "lateInboundTriggerTime": "15:25", "lateInboundDelayMinutes": 34, "lateInboundReason": "TyphoonArrivalSlip", "loadFactor": 0.89, "holdingBudgetMinutes": 16 },
+    { "rotationId": "ROT-TYP-009", "aircraftId": "HLT009", "aircraftType": "B738", "arrivalFlightNumber": "7C6217", "departureFlightNumber": "7C6218", "arrivalSlotTime": "16:00", "departureSlotTime": "17:05", "minimumTurnaroundMinutes": 35, "randomArrivalDelayMaxMinutes": 16, "loadFactor": 0.9, "holdingBudgetMinutes": 16 },
+    { "rotationId": "ROT-TYP-010", "aircraftId": "HLT010", "aircraftType": "A321", "arrivalFlightNumber": "LJ6219", "departureFlightNumber": "LJ6220", "arrivalSlotTime": "16:20", "departureSlotTime": "17:25", "minimumTurnaroundMinutes": 35, "lateInboundTriggerTime": "16:00", "lateInboundDelayMinutes": 38, "lateInboundReason": "TyphoonInboundQueue", "loadFactor": 0.91, "holdingBudgetMinutes": 15 },
+    { "rotationId": "ROT-TYP-011", "aircraftId": "HLT011", "aircraftType": "B738", "arrivalFlightNumber": "TW6221", "departureFlightNumber": "TW6222", "arrivalSlotTime": "16:40", "departureSlotTime": "17:45", "minimumTurnaroundMinutes": 35, "randomArrivalDelayMaxMinutes": 18, "loadFactor": 0.92, "holdingBudgetMinutes": 15 },
+    { "rotationId": "ROT-TYP-012", "aircraftId": "HLT012", "aircraftType": "B738", "arrivalFlightNumber": "BX6223", "departureFlightNumber": "BX6224", "arrivalSlotTime": "17:00", "departureSlotTime": "18:05", "minimumTurnaroundMinutes": 35, "lateInboundTriggerTime": "16:40", "lateInboundDelayMinutes": 42, "lateInboundReason": "TyphoonInboundQueue", "loadFactor": 0.93, "holdingBudgetMinutes": 14 },
+    { "rotationId": "ROT-TYP-013", "aircraftId": "HLT013", "aircraftType": "B738", "arrivalFlightNumber": "KE6225", "departureFlightNumber": "KE6226", "arrivalSlotTime": "17:20", "departureSlotTime": "18:25", "minimumTurnaroundMinutes": 35, "randomArrivalDelayMaxMinutes": 18, "loadFactor": 0.9, "holdingBudgetMinutes": 14 },
+    { "rotationId": "ROT-TYP-014", "aircraftId": "HLT014", "aircraftType": "A321", "arrivalFlightNumber": "OZ6227", "departureFlightNumber": "OZ6228", "arrivalSlotTime": "17:40", "departureSlotTime": "18:45", "minimumTurnaroundMinutes": 35, "lateInboundTriggerTime": "17:15", "lateInboundDelayMinutes": 45, "lateInboundReason": "TyphoonInboundQueue", "loadFactor": 0.9, "holdingBudgetMinutes": 14 },
+    { "rotationId": "ROT-TYP-015", "aircraftId": "HLT015", "aircraftType": "B738", "arrivalFlightNumber": "7C6229", "departureFlightNumber": "7C6230", "arrivalSlotTime": "18:00", "departureSlotTime": "19:05", "minimumTurnaroundMinutes": 35, "randomArrivalDelayMaxMinutes": 18, "loadFactor": 0.88, "holdingBudgetMinutes": 14 },
+    { "rotationId": "ROT-TYP-016", "aircraftId": "HLT016", "aircraftType": "A321", "arrivalFlightNumber": "LJ6231", "departureFlightNumber": "LJ6232", "arrivalSlotTime": "18:30", "departureSlotTime": "19:35", "minimumTurnaroundMinutes": 35, "lateInboundTriggerTime": "18:00", "lateInboundDelayMinutes": 38, "lateInboundReason": "TyphoonTailwindGap", "loadFactor": 0.86, "holdingBudgetMinutes": 16 },
+    { "rotationId": "ROT-TYP-017", "aircraftId": "HLT017", "aircraftType": "B738", "arrivalFlightNumber": "TW6233", "departureFlightNumber": "TW6234", "arrivalSlotTime": "19:00", "departureSlotTime": "20:05", "minimumTurnaroundMinutes": 35, "randomArrivalDelayMaxMinutes": 14, "loadFactor": 0.84, "holdingBudgetMinutes": 18 },
+    { "rotationId": "ROT-TYP-018", "aircraftId": "HLT018", "aircraftType": "B738", "arrivalFlightNumber": "BX6235", "departureFlightNumber": "BX6236", "arrivalSlotTime": "20:00", "departureSlotTime": "21:05", "minimumTurnaroundMinutes": 35, "randomArrivalDelayMaxMinutes": 10, "loadFactor": 0.82, "holdingBudgetMinutes": 22 }
+  ]
+}

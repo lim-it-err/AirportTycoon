@@ -1,0 +1,43 @@
+{
+  "scenarioId": "gmp-fog",
+  "runwayId": "RWY14R",
+  "startTime": "05:50",
+  "endTime": "23:00",
+  "busFleet": { "count": 3, "roundTripMinutes": 8 },
+  "stands": [
+    { "standId": "G1", "type": "contact-single" },
+    { "standId": "G2", "type": "contact-single" },
+    { "standId": "G4", "type": "contact-single" },
+    { "standId": "G5", "type": "contact-single" },
+    { "standId": "G3", "type": "contact-double" },
+    { "standId": "R1", "type": "remote" },
+    { "standId": "R2", "type": "remote" }
+  ],
+  "runwayCapacityProfiles": [
+    { "startTime": "06:00", "endTime": "08:30", "capacityPerHour": 6, "forecastLeadMinutes": 10, "reason": "MorningFog" }
+  ],
+  "groundStops": [
+    { "startTime": "06:05", "endTime": "08:10", "origin": "KE", "delayMinutes": 28, "reason": "FogFlowControl" },
+    { "startTime": "06:15", "endTime": "08:20", "origin": "OZ", "delayMinutes": 24, "reason": "FogFlowControl" }
+  ],
+  "rotations": [
+    { "rotationId": "ROT-FOG-001", "aircraftId": "HLF001", "aircraftType": "B738", "arrivalFlightNumber": "KE4101", "departureFlightNumber": "KE4102", "arrivalSlotTime": "06:00", "departureSlotTime": "06:45", "minimumTurnaroundMinutes": 35, "randomArrivalDelayMaxMinutes": 8, "holdingBudgetMinutes": 24 },
+    { "rotationId": "ROT-FOG-002", "aircraftId": "HLF002", "aircraftType": "A321", "arrivalFlightNumber": "OZ4103", "departureFlightNumber": "OZ4104", "arrivalSlotTime": "06:10", "departureSlotTime": "06:55", "minimumTurnaroundMinutes": 35, "randomArrivalDelayMaxMinutes": 10, "holdingBudgetMinutes": 24 },
+    { "rotationId": "ROT-FOG-003", "aircraftId": "HLF003", "aircraftType": "B738", "arrivalFlightNumber": "7C4105", "departureFlightNumber": "7C4106", "arrivalSlotTime": "06:20", "departureSlotTime": "07:05", "minimumTurnaroundMinutes": 35, "lateInboundTriggerTime": "06:05", "lateInboundDelayMinutes": 18, "lateInboundReason": "FogVectoring", "holdingBudgetMinutes": 22 },
+    { "rotationId": "ROT-FOG-004", "aircraftId": "HLF004", "aircraftType": "A321", "arrivalFlightNumber": "LJ4107", "departureFlightNumber": "LJ4108", "arrivalSlotTime": "06:30", "departureSlotTime": "07:15", "minimumTurnaroundMinutes": 35, "randomArrivalDelayMaxMinutes": 12, "holdingBudgetMinutes": 22 },
+    { "rotationId": "ROT-FOG-005", "aircraftId": "HLF005", "aircraftType": "B738", "arrivalFlightNumber": "TW4109", "departureFlightNumber": "TW4110", "arrivalSlotTime": "06:40", "departureSlotTime": "07:25", "minimumTurnaroundMinutes": 35, "lateInboundTriggerTime": "06:25", "lateInboundDelayMinutes": 24, "lateInboundReason": "FogHolding", "holdingBudgetMinutes": 20 },
+    { "rotationId": "ROT-FOG-006", "aircraftId": "HLF006", "aircraftType": "B738", "arrivalFlightNumber": "BX4111", "departureFlightNumber": "BX4112", "arrivalSlotTime": "06:50", "departureSlotTime": "07:35", "minimumTurnaroundMinutes": 35, "randomArrivalDelayMaxMinutes": 10, "holdingBudgetMinutes": 20 },
+    { "rotationId": "ROT-FOG-007", "aircraftId": "HLF007", "aircraftType": "B738", "arrivalFlightNumber": "KE4113", "departureFlightNumber": "KE4114", "arrivalSlotTime": "07:00", "departureSlotTime": "07:50", "minimumTurnaroundMinutes": 35, "lateInboundTriggerTime": "06:50", "lateInboundDelayMinutes": 26, "lateInboundReason": "FogArrivalQueue", "holdingBudgetMinutes": 18 },
+    { "rotationId": "ROT-FOG-008", "aircraftId": "HLF008", "aircraftType": "A321", "arrivalFlightNumber": "OZ4115", "departureFlightNumber": "OZ4116", "arrivalSlotTime": "07:10", "departureSlotTime": "07:55", "minimumTurnaroundMinutes": 35, "randomArrivalDelayMaxMinutes": 12, "holdingBudgetMinutes": 18 },
+    { "rotationId": "ROT-FOG-009", "aircraftId": "HLF009", "aircraftType": "B738", "arrivalFlightNumber": "7C4117", "departureFlightNumber": "7C4118", "arrivalSlotTime": "07:20", "departureSlotTime": "08:05", "minimumTurnaroundMinutes": 35, "lateInboundTriggerTime": "07:05", "lateInboundDelayMinutes": 20, "lateInboundReason": "FogArrivalQueue", "holdingBudgetMinutes": 18 },
+    { "rotationId": "ROT-FOG-010", "aircraftId": "HLF010", "aircraftType": "A321", "arrivalFlightNumber": "LJ4119", "departureFlightNumber": "LJ4120", "arrivalSlotTime": "07:30", "departureSlotTime": "08:15", "minimumTurnaroundMinutes": 35, "randomArrivalDelayMaxMinutes": 10, "holdingBudgetMinutes": 18 },
+    { "rotationId": "ROT-FOG-011", "aircraftId": "HLF011", "aircraftType": "B738", "arrivalFlightNumber": "TW4121", "departureFlightNumber": "TW4122", "arrivalSlotTime": "07:45", "departureSlotTime": "08:35", "minimumTurnaroundMinutes": 35, "lateInboundTriggerTime": "07:30", "lateInboundDelayMinutes": 25, "lateInboundReason": "FogReleaseWave", "holdingBudgetMinutes": 18 },
+    { "rotationId": "ROT-FOG-012", "aircraftId": "HLF012", "aircraftType": "B738", "arrivalFlightNumber": "BX4123", "departureFlightNumber": "BX4124", "arrivalSlotTime": "08:00", "departureSlotTime": "08:50", "minimumTurnaroundMinutes": 35, "randomArrivalDelayMaxMinutes": 8, "holdingBudgetMinutes": 18 },
+    { "rotationId": "ROT-FOG-013", "aircraftId": "HLF013", "aircraftType": "B738", "arrivalFlightNumber": "KE4125", "departureFlightNumber": "KE4126", "arrivalSlotTime": "08:20", "departureSlotTime": "09:05", "minimumTurnaroundMinutes": 35, "randomArrivalDelayMaxMinutes": 8 },
+    { "rotationId": "ROT-FOG-014", "aircraftId": "HLF014", "aircraftType": "A321", "arrivalFlightNumber": "OZ4127", "departureFlightNumber": "OZ4128", "arrivalSlotTime": "08:45", "departureSlotTime": "09:30", "minimumTurnaroundMinutes": 35, "randomArrivalDelayMaxMinutes": 6 },
+    { "rotationId": "ROT-FOG-015", "aircraftId": "HLF015", "aircraftType": "B738", "arrivalFlightNumber": "7C4129", "departureFlightNumber": "7C4130", "arrivalSlotTime": "09:15", "departureSlotTime": "10:00", "minimumTurnaroundMinutes": 35, "randomArrivalDelayMaxMinutes": 5 },
+    { "rotationId": "ROT-FOG-016", "aircraftId": "HLF016", "aircraftType": "A321", "arrivalFlightNumber": "LJ4131", "departureFlightNumber": "LJ4132", "arrivalSlotTime": "10:30", "departureSlotTime": "11:15", "minimumTurnaroundMinutes": 35, "randomArrivalDelayMaxMinutes": 5 },
+    { "rotationId": "ROT-FOG-017", "aircraftId": "HLF017", "aircraftType": "B738", "arrivalFlightNumber": "TW4133", "departureFlightNumber": "TW4134", "arrivalSlotTime": "13:00", "departureSlotTime": "13:45", "minimumTurnaroundMinutes": 35, "randomArrivalDelayMaxMinutes": 4 },
+    { "rotationId": "ROT-FOG-018", "aircraftId": "HLF018", "aircraftType": "B738", "arrivalFlightNumber": "BX4135", "departureFlightNumber": "BX4136", "arrivalSlotTime": "17:30", "departureSlotTime": "18:15", "minimumTurnaroundMinutes": 35, "randomArrivalDelayMaxMinutes": 4 }
+  ]
+}

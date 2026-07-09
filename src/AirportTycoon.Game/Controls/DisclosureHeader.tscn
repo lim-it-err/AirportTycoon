@@ -1,0 +1,10 @@
+[gd_scene format=3]
+
+[node name="DisclosureHeader" type="Button"]
+custom_minimum_size = Vector2(0, 28)
+focus_mode = 0
+mouse_filter = 0
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 12
+flat = true
+text = "▾ 섹션"

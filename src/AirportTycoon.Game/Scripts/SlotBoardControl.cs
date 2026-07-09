@@ -39,6 +39,8 @@ public partial class SlotBoardControl : Control
     private BoardZoomLevel _zoom = BoardZoomLevel.ThreeHours;
     private BoardLayout? _drawLayout;
     private BoardLayout? _dragLayout;
+    private bool _showAirlineTagLayer;
+    private readonly HashSet<string> _contractRotationIds = new(StringComparer.OrdinalIgnoreCase);
 
     private float HeaderHeight => GetActiveLayout().HeaderHeight;
 
@@ -148,6 +150,31 @@ public partial class SlotBoardControl : Control
         }
 
         _showAllChains = showAllChains;
+        QueueRedraw();
+    }
+
+    public void SetAirlineTagLayerVisible(bool showAirlineTagLayer)
+    {
+        if (_showAirlineTagLayer == showAirlineTagLayer)
+        {
+            return;
+        }
+
+        _showAirlineTagLayer = showAirlineTagLayer;
+        QueueRedraw();
+    }
+
+    public void SetContractRotationIds(IEnumerable<string>? contractRotationIds)
+    {
+        _contractRotationIds.Clear();
+        foreach (var rotationId in contractRotationIds ?? Array.Empty<string>())
+        {
+            if (!string.IsNullOrWhiteSpace(rotationId))
+            {
+                _contractRotationIds.Add(rotationId);
+            }
+        }
+
         QueueRedraw();
     }
 
@@ -851,10 +878,13 @@ public partial class SlotBoardControl : Control
         foreach (var flight in _snapshot.Flights.OrderBy(flight => flight.OperationType))
         {
             var rect = GetRunwayBlockRect(flight);
+            var plannedRect = GetRunwayPlannedBlockRect(flight);
             var hitRect = GetRunwayBlockHitRect(flight);
             _blockHits.Add(new BlockHit(flight.FlightNumber, hitRect, flight.IsLocked, DragKind.Slot, BuildFlightTooltip(flight)));
+            DrawDelayGhostMarker(flight, plannedRect, rect);
 
             DrawRect(rect, GetFlightColor(flight.VisualStatus));
+            DrawAirlineTag(rect, flight.FlightNumber, flight.RotationId);
             if (flight.VisualStatus == BoardFlightVisualStatus.Waiting)
             {
                 DrawWaitingPattern(rect);
@@ -906,6 +936,33 @@ public partial class SlotBoardControl : Control
         }
     }
 
+    private void DrawDelayGhostMarker(BoardFlightSnapshot flight, Rect2 plannedRect, Rect2 actualRect)
+    {
+        if (flight.DelayMinutes <= 0)
+        {
+            return;
+        }
+
+        var stroke = flight.OperationType == RunwayOperationType.Departure
+            ? new Color(0.97f, 0.84f, 0.58f, 0.42f)
+            : new Color(0.49f, 0.78f, 0.96f, 0.42f);
+        var line = new Color(stroke.R, stroke.G, stroke.B, 0.30f);
+        DrawRect(plannedRect, stroke, filled: false, width: 1.4f);
+        DrawLine(
+            new Vector2(plannedRect.GetCenter().X, plannedRect.GetCenter().Y),
+            new Vector2(actualRect.GetCenter().X, actualRect.GetCenter().Y),
+            line,
+            1.2f);
+
+        var badgeText = $"+{flight.DelayMinutes}m";
+        var badgeSize = ThemeDB.FallbackFont.GetStringSize(badgeText, HorizontalAlignment.Left, -1, 9);
+        var badgeX = Math.Min(plannedRect.GetCenter().X, actualRect.GetCenter().X) + Math.Abs(actualRect.GetCenter().X - plannedRect.GetCenter().X) * 0.5f;
+        var badgeRect = new Rect2(badgeX - ((badgeSize.X + 8.0f) * 0.5f), plannedRect.Position.Y - 17.0f, badgeSize.X + 8.0f, 14.0f);
+        DrawRect(badgeRect, new Color(0.04f, 0.06f, 0.10f, 0.72f));
+        DrawRect(badgeRect, stroke, filled: false, width: 1.0f);
+        DrawString(ThemeDB.FallbackFont, new Vector2(badgeRect.Position.X + 4.0f, GetTextBaselineY(badgeRect, 9)), badgeText, HorizontalAlignment.Left, badgeRect.Size.X - 8.0f, 9, stroke);
+    }
+
     private void DrawStandBlocks()
     {
         if (_snapshot is null)
@@ -933,6 +990,7 @@ public partial class SlotBoardControl : Control
                     ? allocation.PenaltyMinutes > 0 ? BoardFlightVisualStatus.Delay : BoardFlightVisualStatus.Active
                     : BoardFlightVisualStatus.OnTime;
                 DrawRect(rect, GetFlightColor(visualStatus));
+                DrawAirlineTag(rect, allocation.DepartureFlightNumber, allocation.RotationId);
                 if (allocation.HasOverlapForecast)
                 {
                     DrawOverlapStripe(rect);
@@ -1081,8 +1139,18 @@ public partial class SlotBoardControl : Control
 
     private Rect2 GetRunwayBlockRect(BoardFlightSnapshot flight)
     {
+        return GetRunwayMarkerRect(flight, GetActualRunwayMarkerTime(flight));
+    }
+
+    private Rect2 GetRunwayPlannedBlockRect(BoardFlightSnapshot flight)
+    {
+        return GetRunwayMarkerRect(flight, flight.SlotTime);
+    }
+
+    private Rect2 GetRunwayMarkerRect(BoardFlightSnapshot flight, TimeSpan markerTime)
+    {
         var width = Math.Max(10.0f, SlotMinutes * GetMinuteWidth());
-        var x = GetSlotX(flight.SlotTime) - (width * 0.5f);
+        var x = GetSlotX(markerTime) - (width * 0.5f);
         var markerHeight = Math.Max(28.0f, RunwayRowHeight * 0.60f);
         var centerY = flight.OperationType == RunwayOperationType.Arrival
             ? HeaderHeight + (RunwayRowHeight * 0.32f)
@@ -1090,9 +1158,16 @@ public partial class SlotBoardControl : Control
         return new Rect2(x, centerY - (markerHeight * 0.5f), width, markerHeight);
     }
 
+    private static TimeSpan GetActualRunwayMarkerTime(BoardFlightSnapshot flight)
+    {
+        return flight.DelayMinutes <= 0
+            ? flight.SlotTime
+            : flight.SlotTime + TimeSpan.FromMinutes(flight.DelayMinutes);
+    }
+
     private Rect2 GetRunwayBlockHitRect(BoardFlightSnapshot flight)
     {
-        var rect = GetRunwayBlockRect(flight);
+        var rect = GetRunwayPlannedBlockRect(flight);
         var hitHeight = Math.Max(MinimumHitHeight, rect.Size.Y);
         return new Rect2(rect.Position.X - 2.0f, rect.GetCenter().Y - (hitHeight * 0.5f), rect.Size.X + 4.0f, hitHeight);
     }
@@ -1166,6 +1241,27 @@ public partial class SlotBoardControl : Control
     {
         var badgeSize = ThemeDB.FallbackFont.GetStringSize(badgeText, HorizontalAlignment.Left, -1, 10);
         return new Rect2(blockRect.End.X - badgeSize.X - 10.0f, blockRect.GetCenter().Y - 6.0f, badgeSize.X + 6.0f, 12.0f);
+    }
+
+    private void DrawAirlineTag(Rect2 blockRect, string flightNumber, string rotationId)
+    {
+        var isContract = IsContractRotation(rotationId);
+        if (!_showAirlineTagLayer && !isContract)
+        {
+            return;
+        }
+
+        var tagRect = new Rect2(blockRect.Position.X, blockRect.Position.Y, 4.0f, blockRect.Size.Y);
+        DrawRect(tagRect, new Color(AirlineTagPalette.ResolveHex(flightNumber)));
+        if (isContract)
+        {
+            DrawRect(tagRect.Grow(1.0f), new Color("#F3D27A"), filled: false, width: 1.0f);
+        }
+    }
+
+    private bool IsContractRotation(string rotationId)
+    {
+        return _contractRotationIds.Contains(rotationId);
     }
 
     private void DrawInboundStatusBadge(Rect2 markerRect, BoardFlightSnapshot flight)
@@ -1378,8 +1474,15 @@ public partial class SlotBoardControl : Control
 
     private static string BuildFlightTooltip(BoardFlightSnapshot flight)
     {
-        var delta = FormatDelayDelta(flight.DelayMinutes);
-        return $"{flight.FlightNumber} · {flight.StatusText} · {delta}";
+        return $"{flight.FlightNumber} · {flight.StatusText} · {FormatRunwayTiming(flight)}";
+    }
+
+    private static string FormatRunwayTiming(BoardFlightSnapshot flight)
+    {
+        var actualTime = GetActualRunwayMarkerTime(flight);
+        var action = flight.OperationType == RunwayOperationType.Arrival ? "예상 도착" : "예상 이륙";
+        var delayText = flight.DelayMinutes > 0 ? $" (+{flight.DelayMinutes}분)" : string.Empty;
+        return $"슬롯 {flight.SlotTime:hh\\:mm} · {action} {actualTime:hh\\:mm}{delayText}";
     }
 
     private static bool IsWheelEvent(InputEventMouseButton mouseButton)

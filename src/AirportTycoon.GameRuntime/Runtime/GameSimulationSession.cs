@@ -123,9 +123,9 @@ public sealed class GameSimulationSession : IDisposable
         return _simulation.RejectDiversion(requestId);
     }
 
-    public DaySummary BuildDaySummary()
+    public DaySummary BuildDaySummary(IEnumerable<CampaignContractSaveData>? contracts = null)
     {
-        return new DaySummaryAggregator().AggregateFile(_simLogPath);
+        return new DaySummaryAggregator().AggregateFile(_simLogPath, contracts ?? Array.Empty<CampaignContractSaveData>());
     }
 
     public void AdvanceFrame(double deltaSeconds)

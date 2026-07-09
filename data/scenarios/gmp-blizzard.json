@@ -1,0 +1,50 @@
+{
+  "scenarioId": "gmp-blizzard",
+  "runwayId": "RWY14R",
+  "startTime": "06:00",
+  "endTime": "23:00",
+  "busFleet": { "count": 3, "roundTripMinutes": 8 },
+  "stands": [
+    { "standId": "G1", "type": "contact-single" },
+    { "standId": "G2", "type": "contact-single" },
+    { "standId": "G4", "type": "contact-single" },
+    { "standId": "G5", "type": "contact-single" },
+    { "standId": "G3", "type": "contact-double" },
+    { "standId": "R1", "type": "remote" },
+    { "standId": "R2", "type": "remote" }
+  ],
+  "runwayCapacityProfiles": [
+    { "startTime": "11:00", "endTime": "13:00", "capacityPerHour": 1, "forecastLeadMinutes": 45, "reason": "BlizzardSnowRemoval" }
+  ],
+  "runwayClosures": [
+    { "startTime": "11:00", "endTime": "13:00", "reason": "BlizzardSnowRemoval", "diversionAfterMinutes": 35 }
+  ],
+  "groundStops": [
+    { "startTime": "10:40", "endTime": "13:15", "origin": "KE", "delayMinutes": 45, "reason": "BlizzardGroundStop" },
+    { "startTime": "10:45", "endTime": "13:15", "origin": "OZ", "delayMinutes": 42, "reason": "BlizzardGroundStop" }
+  ],
+  "diversionRequests": [
+    { "requestId": "DIV-BLZ-001", "requestTime": "11:20", "origin": "CJJ", "aircraftType": "B738", "passengerCount": 166, "fuelDeadline": "11:45", "arrivalFlightNumber": "DV7001", "aircraftId": "HLBLD1" },
+    { "requestId": "DIV-BLZ-002", "requestTime": "12:05", "origin": "TAE", "aircraftType": "A321", "passengerCount": 188, "fuelDeadline": "12:30", "arrivalFlightNumber": "DV7003", "aircraftId": "HLBLD2" }
+  ],
+  "rotations": [
+    { "rotationId": "ROT-BLZ-001", "aircraftId": "HLB001", "aircraftType": "B738", "arrivalFlightNumber": "KE5101", "departureFlightNumber": "KE5102", "arrivalSlotTime": "09:30", "departureSlotTime": "10:15", "minimumTurnaroundMinutes": 35, "randomArrivalDelayMaxMinutes": 7, "holdingBudgetMinutes": 26 },
+    { "rotationId": "ROT-BLZ-002", "aircraftId": "HLB002", "aircraftType": "A321", "arrivalFlightNumber": "OZ5103", "departureFlightNumber": "OZ5104", "arrivalSlotTime": "09:50", "departureSlotTime": "10:35", "minimumTurnaroundMinutes": 35, "randomArrivalDelayMaxMinutes": 8, "holdingBudgetMinutes": 25 },
+    { "rotationId": "ROT-BLZ-003", "aircraftId": "HLB003", "aircraftType": "B738", "arrivalFlightNumber": "7C5105", "departureFlightNumber": "7C5106", "arrivalSlotTime": "10:10", "departureSlotTime": "10:55", "minimumTurnaroundMinutes": 35, "lateInboundTriggerTime": "10:00", "lateInboundDelayMinutes": 20, "lateInboundReason": "SnowCellInbound", "holdingBudgetMinutes": 24 },
+    { "rotationId": "ROT-BLZ-004", "aircraftId": "HLB004", "aircraftType": "A321", "arrivalFlightNumber": "LJ5107", "departureFlightNumber": "LJ5108", "arrivalSlotTime": "10:30", "departureSlotTime": "11:15", "minimumTurnaroundMinutes": 35, "randomArrivalDelayMaxMinutes": 10, "holdingBudgetMinutes": 22 },
+    { "rotationId": "ROT-BLZ-005", "aircraftId": "HLB005", "aircraftType": "B738", "arrivalFlightNumber": "TW5109", "departureFlightNumber": "TW5110", "arrivalSlotTime": "10:50", "departureSlotTime": "11:40", "minimumTurnaroundMinutes": 35, "lateInboundTriggerTime": "10:30", "lateInboundDelayMinutes": 24, "lateInboundReason": "SnowCellInbound", "holdingBudgetMinutes": 20 },
+    { "rotationId": "ROT-BLZ-006", "aircraftId": "HLB006", "aircraftType": "B738", "arrivalFlightNumber": "BX5111", "departureFlightNumber": "BX5112", "arrivalSlotTime": "11:05", "departureSlotTime": "11:55", "minimumTurnaroundMinutes": 35, "randomArrivalDelayMaxMinutes": 12, "holdingBudgetMinutes": 18 },
+    { "rotationId": "ROT-BLZ-007", "aircraftId": "HLB007", "aircraftType": "B738", "arrivalFlightNumber": "KE5113", "departureFlightNumber": "KE5114", "arrivalSlotTime": "11:20", "departureSlotTime": "12:10", "minimumTurnaroundMinutes": 35, "lateInboundTriggerTime": "10:55", "lateInboundDelayMinutes": 30, "lateInboundReason": "BlizzardApproachHold", "holdingBudgetMinutes": 18 },
+    { "rotationId": "ROT-BLZ-008", "aircraftId": "HLB008", "aircraftType": "A321", "arrivalFlightNumber": "OZ5115", "departureFlightNumber": "OZ5116", "arrivalSlotTime": "11:35", "departureSlotTime": "12:25", "minimumTurnaroundMinutes": 35, "randomArrivalDelayMaxMinutes": 14, "holdingBudgetMinutes": 16 },
+    { "rotationId": "ROT-BLZ-009", "aircraftId": "HLB009", "aircraftType": "B738", "arrivalFlightNumber": "7C5117", "departureFlightNumber": "7C5118", "arrivalSlotTime": "11:50", "departureSlotTime": "12:40", "minimumTurnaroundMinutes": 35, "lateInboundTriggerTime": "11:20", "lateInboundDelayMinutes": 35, "lateInboundReason": "BlizzardApproachHold", "holdingBudgetMinutes": 15 },
+    { "rotationId": "ROT-BLZ-010", "aircraftId": "HLB010", "aircraftType": "A321", "arrivalFlightNumber": "LJ5119", "departureFlightNumber": "LJ5120", "arrivalSlotTime": "12:05", "departureSlotTime": "12:55", "minimumTurnaroundMinutes": 35, "randomArrivalDelayMaxMinutes": 14, "holdingBudgetMinutes": 15 },
+    { "rotationId": "ROT-BLZ-011", "aircraftId": "HLB011", "aircraftType": "B738", "arrivalFlightNumber": "TW5121", "departureFlightNumber": "TW5122", "arrivalSlotTime": "12:20", "departureSlotTime": "13:10", "minimumTurnaroundMinutes": 35, "lateInboundTriggerTime": "11:50", "lateInboundDelayMinutes": 38, "lateInboundReason": "BlizzardApproachHold", "holdingBudgetMinutes": 14 },
+    { "rotationId": "ROT-BLZ-012", "aircraftId": "HLB012", "aircraftType": "B738", "arrivalFlightNumber": "BX5123", "departureFlightNumber": "BX5124", "arrivalSlotTime": "12:35", "departureSlotTime": "13:30", "minimumTurnaroundMinutes": 35, "randomArrivalDelayMaxMinutes": 12, "holdingBudgetMinutes": 14 },
+    { "rotationId": "ROT-BLZ-013", "aircraftId": "HLB013", "aircraftType": "B738", "arrivalFlightNumber": "KE5125", "departureFlightNumber": "KE5126", "arrivalSlotTime": "13:05", "departureSlotTime": "13:50", "minimumTurnaroundMinutes": 35, "randomArrivalDelayMaxMinutes": 10, "holdingBudgetMinutes": 18 },
+    { "rotationId": "ROT-BLZ-014", "aircraftId": "HLB014", "aircraftType": "A321", "arrivalFlightNumber": "OZ5127", "departureFlightNumber": "OZ5128", "arrivalSlotTime": "13:25", "departureSlotTime": "14:10", "minimumTurnaroundMinutes": 35, "lateInboundTriggerTime": "13:05", "lateInboundDelayMinutes": 45, "lateInboundReason": "SnowRemovalBacklog", "holdingBudgetMinutes": 18 },
+    { "rotationId": "ROT-BLZ-015", "aircraftId": "HLB015", "aircraftType": "B738", "arrivalFlightNumber": "7C5129", "departureFlightNumber": "7C5130", "arrivalSlotTime": "13:45", "departureSlotTime": "14:30", "minimumTurnaroundMinutes": 35, "lateInboundTriggerTime": "13:20", "lateInboundDelayMinutes": 35, "lateInboundReason": "SnowRemovalBacklog", "holdingBudgetMinutes": 20 },
+    { "rotationId": "ROT-BLZ-016", "aircraftId": "HLB016", "aircraftType": "A321", "arrivalFlightNumber": "LJ5131", "departureFlightNumber": "LJ5132", "arrivalSlotTime": "14:15", "departureSlotTime": "15:00", "minimumTurnaroundMinutes": 35, "lateInboundTriggerTime": "13:45", "lateInboundDelayMinutes": 30, "lateInboundReason": "SnowRemovalBacklog", "holdingBudgetMinutes": 22 },
+    { "rotationId": "ROT-BLZ-017", "aircraftId": "HLB017", "aircraftType": "B738", "arrivalFlightNumber": "TW5133", "departureFlightNumber": "TW5134", "arrivalSlotTime": "15:30", "departureSlotTime": "16:15", "minimumTurnaroundMinutes": 35, "randomArrivalDelayMaxMinutes": 5 },
+    { "rotationId": "ROT-BLZ-018", "aircraftId": "HLB018", "aircraftType": "B738", "arrivalFlightNumber": "BX5135", "departureFlightNumber": "BX5136", "arrivalSlotTime": "20:30", "departureSlotTime": "21:15", "minimumTurnaroundMinutes": 35, "randomArrivalDelayMaxMinutes": 6, "lateInboundTriggerTime": "20:45", "lateInboundDelayMinutes": 25, "lateInboundReason": "CurfewSnowBacklog" }
+  ]
+}

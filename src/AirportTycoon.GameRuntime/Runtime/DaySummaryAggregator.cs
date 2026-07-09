@@ -12,6 +12,11 @@ public sealed class DaySummaryAggregator
 
     public DaySummary AggregateFile(string simLogPath)
     {
+        return AggregateFile(simLogPath, Array.Empty<CampaignContractSaveData>());
+    }
+
+    public DaySummary AggregateFile(string simLogPath, IEnumerable<CampaignContractSaveData> contracts)
+    {
         if (string.IsNullOrWhiteSpace(simLogPath))
         {
             throw new ArgumentException("sim.jsonl 경로는 비어 있을 수 없습니다.", nameof(simLogPath));
@@ -25,11 +30,23 @@ public sealed class DaySummaryAggregator
             lines.Add(line);
         }
 
-        return AggregateLines(lines);
+        return AggregateLines(lines, contracts);
     }
 
     public DaySummary AggregateLines(IEnumerable<string> lines)
     {
+        return AggregateLines(lines, Array.Empty<CampaignContractSaveData>());
+    }
+
+    public DaySummary AggregateLines(IEnumerable<string> lines, IEnumerable<CampaignContractSaveData> contracts)
+    {
+        var bonusByAirline = contracts
+            .Where(contract => contract.RemainingDays > 0)
+            .GroupBy(contract => contract.AirlineCode, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(
+                group => group.Key,
+                group => group.Sum(contract => Math.Max(0, contract.RevenueBonusPerDeparture)),
+                StringComparer.OrdinalIgnoreCase);
         var scenarioId = string.Empty;
         var plannedDepartureSlots = new Dictionary<string, TimeSpan>(StringComparer.OrdinalIgnoreCase);
         var actualDepartureTimes = new Dictionary<string, TimeSpan>(StringComparer.OrdinalIgnoreCase);
@@ -126,11 +143,14 @@ public sealed class DaySummaryAggregator
         var curfewViolations = incidents.Count(incident => incident.Title.Contains("커퓨", StringComparison.OrdinalIgnoreCase) || incident.Title.Contains("Curfew", StringComparison.OrdinalIgnoreCase));
         var averageSatisfaction = satisfactionByFlight.Count == 0 ? 100 : (int)Math.Round(satisfactionByFlight.Values.Average(record => record.Score), MidpointRounding.AwayFromZero);
         var landingFees = actualDepartureTimes.Keys.Sum(flight => GetLandingFee(sizeClassByFlight.TryGetValue(flight, out var sizeClass) ? sizeClass : string.Empty));
+        var contractRevenueBonus = actualDepartureTimes.Keys.Sum(flight =>
+            bonusByAirline.TryGetValue(ExtractAirlineCode(flight), out var bonus) ? bonus : 0);
         var revenue = landingFees
             + onTimeCount * OnTimeBonus
             - departureDelays.Sum(delay => delay * DelayCompensationPerMinute)
             - curfewViolations * CurfewPenalty
-            + diversionRevenueBonus;
+            + diversionRevenueBonus
+            + contractRevenueBonus;
         var reputationScore = Math.Clamp(averageSatisfaction + ((otpPercent - 80) / 4) - (curfewViolations * 5) + reputationAdjustment, 0, 100);
 
         var airlines = satisfactionByFlight

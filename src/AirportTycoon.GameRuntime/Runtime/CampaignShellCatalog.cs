@@ -41,6 +41,16 @@ public static class CampaignShellCatalog
 
     public static IReadOnlyList<CampaignAirportCard> CreateAirportCards() => Cards;
 
+    public static IReadOnlyList<CampaignAirportCard> CreateAirportCards(CampaignSaveData? save)
+    {
+        if (save is null)
+        {
+            return CreateAirportCards();
+        }
+
+        return Cards.Select(card => ApplySave(card, save)).ToArray();
+    }
+
     public static CampaignAirportCard GetAirportCard(string airportId)
     {
         var card = Cards.FirstOrDefault(item => string.Equals(item.AirportId, airportId, StringComparison.OrdinalIgnoreCase));
@@ -86,5 +96,21 @@ public static class CampaignShellCatalog
             .ToArray();
 
         return windows.Length == 0 ? "피크 없음" : string.Join(", ", windows);
+    }
+
+    private static CampaignAirportCard ApplySave(CampaignAirportCard card, CampaignSaveData save)
+    {
+        var isIcnUnlocked = string.Equals(card.AirportId, "ICN", StringComparison.OrdinalIgnoreCase) && save.UnlocksIcn();
+        var hasAirportProgress = save.AirportReputations.TryGetValue(card.AirportId, out var progress);
+        var reputationSummary = hasAirportProgress
+            ? $"평판 {progress!.ReputationGrade} ({progress.ReputationScore})"
+            : card.ReputationSummary;
+
+        return card with
+        {
+            IsLocked = card.IsLocked && !isIcnUnlocked,
+            UnlockCondition = isIcnUnlocked ? string.Empty : card.UnlockCondition,
+            ReputationSummary = reputationSummary,
+        };
     }
 }

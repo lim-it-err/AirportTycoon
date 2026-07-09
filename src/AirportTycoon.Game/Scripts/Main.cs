@@ -9,8 +9,15 @@ namespace AirportTycoon.Game.Scripts;
 
 public partial class Main : Control
 {
-    private const float DetailColumnWidth = 340.0f;
+    private const float DetailColumnDefaultWidth = 340.0f;
+    private const float DetailColumnMinWidth = 240.0f;
+    private const float DetailColumnMaxWidth = 420.0f;
+    private const float DetailColumnCollapsedWidth = 32.0f;
     private const float TopHudHeight = 48.0f;
+    private const string DetailSectionFlightInfo = "flight-info";
+    private const string DetailSectionAssignment = "assignment";
+    private const string DetailSectionGround = "ground";
+    private const string DetailSectionPreview = "preview";
     private string _projectRoot = string.Empty;
     private string _logsRoot = string.Empty;
     private Label _clockLabel = null!;
@@ -20,6 +27,7 @@ public partial class Main : Control
     private Label _versionLabel = null!;
     private Label _diagnosticMetricsLabel = null!;
     private Label _diagnosticLogLabel = null!;
+    private MarginContainer _hudMargin = null!;
     private PanelContainer _warningCenterPanel = null!;
     private VBoxContainer _warningCenterList = null!;
     private VBoxContainer _toastContainer = null!;
@@ -30,10 +38,15 @@ public partial class Main : Control
     private Button _towerViewButton = null!;
     private Button _boardViewButton = null!;
     private Button _chainLayerButton = null!;
+    private Button _airlineTagLayerButton = null!;
     private OptionButton _scenarioSelect = null!;
     private HBoxContainer _topBar = null!;
     private HSplitContainer _contentSplit = null!;
+    private Control _viewStack = null!;
     private PanelContainer _detailPanel = null!;
+    private ScrollContainer _detailScroll = null!;
+    private Button _detailPanelToggleButton = null!;
+    private Button _detailCollapsedStripButton = null!;
     private HBoxContainer _boardZoomButtons = null!;
     private Button _zoom15Button = null!;
     private Button _zoom30Button = null!;
@@ -49,6 +62,8 @@ public partial class Main : Control
     private Label _aircraftValueLabel = null!;
     private Label _slotValueLabel = null!;
     private Label _linkValueLabel = null!;
+    private Label _contractLabel = null!;
+    private Label _contractValueLabel = null!;
     private Label _waitingValueLabel = null!;
     private Label _passengerValueLabel = null!;
     private Label _satisfactionValueLabel = null!;
@@ -67,13 +82,21 @@ public partial class Main : Control
     private PanelContainer? _statusBadgePanel;
     private PanelContainer? _waitingWarnPanel;
     private RecoveryQueuePanelControl _recoveryQueuePanel = null!;
+    private VBoxContainer _recoveryQueueStack = null!;
+    private Button _recoveryQueueHeaderButton = null!;
+    private MarginContainer _recoveryQueueBody = null!;
     private PanelContainer _diversionPanel = null!;
     private Label _diversionTitleLabel = null!;
     private Label _diversionBodyLabel = null!;
     private Button _diversionAcceptButton = null!;
     private Button _diversionRejectButton = null!;
+    private TitleScreenControl _titleScreen = null!;
+    private AirportSelectScreenControl _airportSelectScreen = null!;
+    private DayBriefingScreenControl _dayBriefingScreen = null!;
+    private ConfirmationDialog _newCampaignOverwriteDialog = null!;
 
     private GameSimulationSession? _session;
+    private GameSimulationSessionOptions? _defaultSessionOptions;
     private readonly Dictionary<int, string> _scenarioPathsByItem = new();
     private AirportLayout? _towerLayout;
     private TowerTrafficTracker? _towerTracker;
@@ -90,6 +113,8 @@ public partial class Main : Control
     private readonly WarningCenterState _warningCenter = new();
     private string? _captureBoardPath;
     private string? _captureTowerPath;
+    private string? _captureShellPath;
+    private string? _captureShellScreen;
     private int _captureAdvanceMinutes;
     private bool _captureClearDragBeforeSave;
     private int _nextDayCycleCount;
@@ -99,6 +124,7 @@ public partial class Main : Control
     private bool _suppressToasts;
     private bool _daySummaryShown;
     private bool _showChainLayer;
+    private bool _showAirlineTagLayer;
     private ActiveView _activeView = ActiveView.Board;
     private string _runtimeVersion = string.Empty;
     private bool _diagnosticsEnabled;
@@ -107,6 +133,28 @@ public partial class Main : Control
     private string? _lastDiagnosticMessage;
     private string? _activeDiversionRequestId;
     private string? _activeDiversionToastKey;
+    private readonly Dictionary<string, bool> _detailSectionExpanded = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> _detailSectionTitles = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Button> _detailSectionHeaders = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Control> _detailSectionBodies = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<Control, double> _disclosureAnimationsUntil = new();
+    private float _detailColumnWidth = DetailColumnDefaultWidth;
+    private bool _detailColumnCollapsed;
+    private bool _detailColumnSizingInitialized;
+    private bool _skipNextDetailWidthCapture;
+    private bool _recoveryQueueExpanded;
+    private bool _recoveryQueueActive;
+    private int _recoveryQueueItemCount;
+    private bool _isCampaignMode;
+    private string _campaignAirportId = "GMP";
+    private int _campaignDayNumber = 1;
+    private string _campaignReputationSummary = "평판 B+";
+    private string? _pendingCampaignScenarioPath;
+    private CampaignSaveStore _campaignSaveStore = null!;
+    private CampaignSaveData? _campaignSave;
+    private IReadOnlyList<CampaignOffer> _campaignOffers = Array.Empty<CampaignOffer>();
+    private bool _creatingNewCampaign;
+    private bool _campaignSummarySaved;
     private bool _crashHandlersRegistered;
     private int _fatalExceptionHandled;
 
@@ -119,10 +167,13 @@ public partial class Main : Control
             : ProjectSettings.GlobalizePath("user://logs");
         try
         {
+        _hudMargin = GetNode<MarginContainer>("HudMargin");
         _clockLabel = GetNode<Label>("HudMargin/HudVBox/TopBar/ClockLabel");
         _topBar = GetNode<HBoxContainer>("HudMargin/HudVBox/TopBar");
         _contentSplit = GetNode<HSplitContainer>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit");
+        _viewStack = GetNode<Control>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/ViewStack");
         _detailPanel = GetNode<PanelContainer>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel");
+        _detailScroll = GetNode<ScrollContainer>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll");
         _metricsLabel = GetNode<Label>("HudMargin/HudVBox/TopBar/MetricsLabel");
         _curfewLabel = GetNode<Label>("HudMargin/HudVBox/TopBar/CurfewLabel");
         _viewLabel = GetNode<Label>("HudMargin/HudVBox/TopBar/ViewLabel");
@@ -139,6 +190,7 @@ public partial class Main : Control
         _towerViewButton = GetNode<Button>("HudMargin/HudVBox/TopBar/ViewButtons/TowerViewButton");
         _boardViewButton = GetNode<Button>("HudMargin/HudVBox/TopBar/ViewButtons/BoardViewButton");
         _chainLayerButton = GetNode<Button>("HudMargin/HudVBox/TopBar/ChainLayerButton");
+        _airlineTagLayerButton = GetNode<Button>("HudMargin/HudVBox/TopBar/AirlineTagLayerButton");
         _boardZoomButtons = GetNode<HBoxContainer>("HudMargin/HudVBox/TopBar/BoardZoomButtons");
         _zoom15Button = GetNode<Button>("HudMargin/HudVBox/TopBar/BoardZoomButtons/Zoom15Button");
         _zoom30Button = GetNode<Button>("HudMargin/HudVBox/TopBar/BoardZoomButtons/Zoom30Button");
@@ -146,6 +198,9 @@ public partial class Main : Control
         _boardScroll = GetNode<ScrollContainer>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/ViewStack/BoardScroll");
         _slotBoard = GetNode<SlotBoardControl>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/ViewStack/BoardScroll/SlotBoard");
         _towerView = GetNode<TowerViewControl>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/ViewStack/TowerView");
+        _detailCollapsedStripButton = CreateDetailCollapsedStripButton();
+        _detailCollapsedStripButton.Pressed += ExpandDetailPanelFromStrip;
+        _detailPanel.AddChild(_detailCollapsedStripButton);
         _selectionTitleLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox/SelectionTitleLabel");
         _detailHintLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox/DetailHintLabel");
         _statusValueLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox/StatusValueLabel");
@@ -154,6 +209,8 @@ public partial class Main : Control
         _aircraftValueLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox/AircraftValueLabel");
         _slotValueLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox/SlotValueLabel");
         _linkValueLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox/LinkValueLabel");
+        _contractLabel = new Label { Text = "계약" };
+        _contractValueLabel = new Label { Text = "-" };
         _waitingValueLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox/WaitingValueLabel");
         _passengerValueLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox/PassengerValueLabel");
         _satisfactionValueLabel = GetNode<Label>("HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/DetailPanel/DetailScroll/DetailMargin/DetailVBox/SatisfactionValueLabel");
@@ -169,6 +226,9 @@ public partial class Main : Control
         _dragTooltipPanel.MouseFilter = MouseFilterEnum.Ignore;
         _diagnosticMetricsLabel.MouseFilter = MouseFilterEnum.Ignore;
         _diagnosticLogLabel.MouseFilter = MouseFilterEnum.Ignore;
+        _titleScreen = GetNode<TitleScreenControl>("TitleScreen");
+        _airportSelectScreen = GetNode<AirportSelectScreenControl>("AirportSelectScreen");
+        _dayBriefingScreen = GetNode<DayBriefingScreenControl>("DayBriefingScreen");
         RefreshLayoutSizing();
         ConfigureHudButtonFocus();
         RebuildDetailPanelLayout();
@@ -186,10 +246,10 @@ public partial class Main : Control
         GD.Print(window.Title);
 
         var options = GameSimulationSession.CreateDefaultOptions(_projectRoot, _logsRoot, SceneFilePath, _runtimeVersion);
-        _session = new GameSimulationSession(options);
+        _defaultSessionOptions = options;
         RegisterCrashHandlers();
-        TryInitializeTowerRuntime(_projectRoot, _session);
         CreateScenarioSelector(options.ScenarioPath);
+        ConfigureCampaignShell();
 
         _pauseButton.Pressed += TogglePause;
         _oneXButton.Pressed += () => SetSpeed(SimulationSpeed.OneX);
@@ -198,6 +258,7 @@ public partial class Main : Control
         _boardViewButton.Pressed += () => SetView(ActiveView.Board);
         _towerViewButton.Pressed += () => SetView(ActiveView.Tower);
         _chainLayerButton.Pressed += ToggleChainLayer;
+        _airlineTagLayerButton.Pressed += ToggleAirlineTagLayer;
         _zoom15Button.Pressed += () => SetBoardZoom(BoardZoomLevel.OnePointFiveHours);
         _zoom30Button.Pressed += () => SetBoardZoom(BoardZoomLevel.ThreeHours);
         _zoom60Button.Pressed += () => SetBoardZoom(BoardZoomLevel.SixHours);
@@ -224,36 +285,30 @@ public partial class Main : Control
         _fleetStatusLabel.Text = "🚌 함대 없음";
         _captureBoardPath = System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_CAPTURE_BOARD");
         _captureTowerPath = System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_CAPTURE_TOWER");
+        _captureShellPath = System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_CAPTURE_SHELL_PATH");
+        _captureShellScreen = System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_CAPTURE_SHELL");
         _captureAdvanceMinutes = ParseCaptureMinutes(System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_CAPTURE_SIM_MINUTES"));
         _captureClearDragBeforeSave = string.Equals(System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_CAPTURE_CLEAR_DRAG"), "1", StringComparison.OrdinalIgnoreCase);
         _nextDayCycleCount = ParseCaptureMinutes(System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_NEXT_DAY_CYCLES"));
 
-        if (_captureAdvanceMinutes > 0)
+        if (!string.IsNullOrWhiteSpace(_captureShellPath))
         {
-            FastForwardForCapture(_captureAdvanceMinutes);
-        }
-
-        if (string.Equals(System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_START_PAUSED"), "1", StringComparison.OrdinalIgnoreCase))
-        {
-            _session.TogglePause();
-        }
-
-        ConsumeRecords(_session.DrainNewRecords());
-        OnBoardScrollChanged(_boardScroll.ScrollHorizontal);
-        RefreshViewsAndDetails();
-        RefreshHud();
-        SetView(!string.IsNullOrWhiteSpace(_captureTowerPath) && _towerLayout is not null ? ActiveView.Tower : ActiveView.Board);
-        ApplyCaptureChainLayerIfRequested();
-        ApplyCaptureBoardZoomIfRequested();
-        ApplyCaptureDragPreviewIfRequested();
-        ApplyCaptureRecoveryQueueDragPreviewIfRequested();
-        ApplyCaptureWarningCenterIfRequested();
-        TryShowDaySummary();
-        RunNextDayCyclesForCapture();
-
-        if (!string.IsNullOrWhiteSpace(_captureBoardPath) || !string.IsNullOrWhiteSpace(_captureTowerPath))
-        {
+            ShowShellCaptureScreen();
             CaptureViewSoon();
+        }
+        else if (ShouldStartCampaignContractCapture())
+        {
+            ApplyCampaignContractCaptureState();
+            StartCampaignDay();
+            ApplyStartupAutomation();
+        }
+        else if (ShouldAutoStartGameplayForAutomation())
+        {
+            StartGameplaySession(options, campaignMode: false, toastMessage: null, applyStartupAutomation: true);
+        }
+        else
+        {
+            ShowTitleScreen();
         }
         }
         catch (Exception exception)
@@ -321,6 +376,9 @@ public partial class Main : Control
             case Key.L:
                 ToggleChainLayer();
                 break;
+            case Key.A:
+                ToggleAirlineTagLayer();
+                break;
             case Key.Escape:
                 ClearDragState();
                 RefreshViewsAndDetails();
@@ -344,6 +402,11 @@ public partial class Main : Control
     {
         try
         {
+            if (_session is null)
+            {
+                return;
+            }
+
             if (@event is not InputEventKey keyEvent ||
                 !keyEvent.Pressed ||
                 keyEvent.Echo)
@@ -359,6 +422,11 @@ public partial class Main : Control
             else if (keyEvent.Keycode == Key.L)
             {
                 ToggleChainLayer();
+                GetViewport().SetInputAsHandled();
+            }
+            else if (keyEvent.Keycode == Key.A)
+            {
+                ToggleAirlineTagLayer();
                 GetViewport().SetInputAsHandled();
             }
             else if (keyEvent.Keycode == Key.Escape)
@@ -430,9 +498,11 @@ public partial class Main : Control
         _towerView.Visible = view == ActiveView.Tower;
         _boardZoomButtons.Visible = view == ActiveView.Board;
         _chainLayerButton.Visible = view == ActiveView.Board;
+        _airlineTagLayerButton.Visible = view == ActiveView.Board;
         _boardViewButton.SetPressedNoSignal(view == ActiveView.Board);
         _towerViewButton.SetPressedNoSignal(view == ActiveView.Tower);
         _chainLayerButton.SetPressedNoSignal(_showChainLayer);
+        _airlineTagLayerButton.SetPressedNoSignal(_showAirlineTagLayer);
         _viewLabel.Text = view == ActiveView.Board ? "[보드]" : "[관제탑]";
     }
 
@@ -441,6 +511,13 @@ public partial class Main : Control
         _showChainLayer = !_showChainLayer;
         _chainLayerButton.SetPressedNoSignal(_showChainLayer);
         _slotBoard.SetChainLayerVisible(_showChainLayer);
+    }
+
+    private void ToggleAirlineTagLayer()
+    {
+        _showAirlineTagLayer = !_showAirlineTagLayer;
+        _airlineTagLayerButton.SetPressedNoSignal(_showAirlineTagLayer);
+        _slotBoard.SetAirlineTagLayerVisible(_showAirlineTagLayer);
     }
 
     private void ToggleViewFromKeyboard()
@@ -454,7 +531,7 @@ public partial class Main : Control
 
     private void ConfigureHudButtonFocus()
     {
-        foreach (var button in new[] { _pauseButton, _oneXButton, _fourXButton, _sixteenXButton, _towerViewButton, _boardViewButton, _chainLayerButton, _zoom15Button, _zoom30Button, _zoom60Button })
+        foreach (var button in new[] { _pauseButton, _oneXButton, _fourXButton, _sixteenXButton, _towerViewButton, _boardViewButton, _chainLayerButton, _airlineTagLayerButton, _zoom15Button, _zoom30Button, _zoom60Button })
         {
             button.FocusMode = FocusModeEnum.None;
         }
@@ -489,31 +566,52 @@ public partial class Main : Control
         detailVBox.AddChild(_selectionTitleLabel);
         detailVBox.AddChild(_detailHintLabel);
 
-        AddDetailSection(detailVBox, "편 정보", new[]
+        _detailSectionHeaders.Clear();
+        _detailSectionBodies.Clear();
+        _detailSectionTitles.Clear();
+
+        _detailPanelToggleButton = CreateDisclosureHeaderButton("정보 패널");
+        _detailPanelToggleButton.Pressed += ToggleDetailColumnCollapse;
+        detailVBox.AddChild(_detailPanelToggleButton);
+        AddDetailSection(detailVBox, DetailSectionFlightInfo, "편 정보", new[]
         {
             CreateDetailRow(statusLabel, _statusValueLabel, out _statusBadgePanel),
             CreateDetailRow(_inboundStatusLabel, _inboundStatusValueLabel),
             CreateDetailRow(aircraftLabel, _aircraftValueLabel),
         });
-        AddDetailSection(detailVBox, "배정 (활주로·게이트)", new[]
+        AddDetailSection(detailVBox, DetailSectionAssignment, "배정 (활주로·게이트)", new[]
         {
             CreateDetailRow(slotLabel, _slotValueLabel),
             CreateDetailRow(linkLabel, _linkValueLabel),
+            CreateDetailRow(_contractLabel, _contractValueLabel),
         });
-        AddDetailSection(detailVBox, "지상 대기·탑승 현황", new[]
+        AddDetailSection(detailVBox, DetailSectionGround, "지상 대기·탑승 현황", new[]
         {
             CreateDetailRow(waitingLabel, _waitingValueLabel, out _waitingWarnPanel),
             CreateDetailRow(passengerLabel, _passengerValueLabel),
             CreateDetailRow(satisfactionLabel, _satisfactionValueLabel),
         });
-        AddDetailSection(detailVBox, "프리뷰", new[]
+        AddDetailSection(detailVBox, DetailSectionPreview, "프리뷰", new[]
         {
             CreateDetailRow(previewLabel, _previewValueLabel),
         });
 
         _recoveryQueuePanel = new RecoveryQueuePanelControl();
-        detailVBox.AddChild(_recoveryQueuePanel);
+        _recoveryQueueStack = new VBoxContainer
+        {
+            Visible = false,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        _recoveryQueueHeaderButton = CreateDisclosureHeaderButton("복구 큐");
+        _recoveryQueueHeaderButton.Pressed += ToggleRecoveryQueueSection;
+        _recoveryQueueStack.AddChild(_recoveryQueueHeaderButton);
+        _recoveryQueueBody = new MarginContainer();
+        _recoveryQueueBody.AddThemeConstantOverride("margin_top", 4);
+        _recoveryQueueBody.AddChild(_recoveryQueuePanel);
+        _recoveryQueueStack.AddChild(_recoveryQueueBody);
+        detailVBox.AddChild(_recoveryQueueStack);
         BuildDiversionPanel(detailVBox);
+        RefreshDisclosureControls(animate: true);
     }
 
     private void BuildDiversionPanel(VBoxContainer parent)
@@ -652,7 +750,7 @@ public partial class Main : Control
         foreach (var scenarioPath in scenarioPaths)
         {
             var index = _scenarioSelect.ItemCount;
-            var label = Path.GetFileNameWithoutExtension(scenarioPath);
+            var label = ScenarioDescriptionCatalog.FormatSelectorLabel(Path.GetFileNameWithoutExtension(scenarioPath));
             _scenarioSelect.AddItem(label, index);
             _scenarioPathsByItem[index] = scenarioPath;
             if (string.Equals(Path.GetFullPath(scenarioPath), Path.GetFullPath(selectedScenarioPath), StringComparison.OrdinalIgnoreCase))
@@ -703,34 +801,12 @@ public partial class Main : Control
 
         try
         {
-            DisposeCurrentSession();
-            _towerLayout = null;
-            _towerTracker = null;
-            _towerViewButton.Disabled = false;
-            _selectedFlightNumber = null;
-            _warningEventCount = 0;
-            _warningCenter.Clear();
-            _warningCenterPanel.Visible = false;
-            _daySummaryShown = false;
-            _daySummaryPanel.Visible = false;
-            _activeDiversionRequestId = null;
-            RemoveActiveDiversionToast();
-            foreach (var entry in _toastEntries.Values.ToArray())
-            {
-                RemoveToast(entry);
-            }
-
-            ClearDragState();
-
             var options = CreateOptionsForScenario(scenarioPath, seed);
-            _session = new GameSimulationSession(options);
-            TryInitializeTowerRuntime(_projectRoot, _session);
-            ConsumeRecords(_session.DrainNewRecords());
-            OnBoardScrollChanged(_boardScroll.ScrollHorizontal);
-            RefreshViewsAndDetails();
-            RefreshHud();
-            SetView(ActiveView.Board);
-            PushUiToast(toastMessage ?? $"시나리오 전환: {Path.GetFileNameWithoutExtension(scenarioPath)}", isError: false);
+            StartGameplaySession(
+                options,
+                campaignMode: false,
+                toastMessage: toastMessage ?? $"시나리오 전환: {Path.GetFileNameWithoutExtension(scenarioPath)}",
+                applyStartupAutomation: false);
         }
         catch (Exception exception)
         {
@@ -740,6 +816,15 @@ public partial class Main : Control
 
     private void StartNextDay()
     {
+        if (_isCampaignMode)
+        {
+            _daySummaryPanel.Visible = false;
+            _daySummaryShown = false;
+            DisposeCurrentSession();
+            ShowDayBriefingForAirport(_campaignAirportId);
+            return;
+        }
+
         var scenarioPath = _session?.ScenarioPath;
         if (string.IsNullOrWhiteSpace(scenarioPath))
         {
@@ -807,7 +892,8 @@ public partial class Main : Control
         }
 
         _daySummaryShown = true;
-        var summary = _session.BuildDaySummary();
+        var summary = _session.BuildDaySummary(_campaignSave?.ActiveContracts);
+        PersistCampaignDaySummary(summary);
         _daySummaryTitleLabel.Text = $"{summary.ScenarioId.ToUpperInvariant()} 운영 종료        등급 {summary.ReputationGrade}";
         _daySummaryMetricsLabel.Text =
             $"OTP {summary.OtpPercent}%  │ 평균 지연 {summary.AverageDelayMinutes:0.0}m  │ 최대 지연 {summary.MaximumDelayMinutes}m\n" +
@@ -847,28 +933,231 @@ public partial class Main : Control
         tween.TweenProperty(_daySummaryMetricsLabel, "modulate:a", 1.0f, 0.08d);
     }
 
-    private void AddDetailSection(VBoxContainer parent, string title, IEnumerable<Node> rows)
+    private void AddDetailSection(VBoxContainer parent, string key, string title, IEnumerable<Node> rows)
     {
-        var label = new Label
+        if (!_detailSectionExpanded.ContainsKey(key))
         {
-            Text = title,
-            Modulate = new Color("#7D8EA8"),
-        };
-        label.AddThemeFontSizeOverride("font_size", 11);
-        parent.AddChild(label);
+            _detailSectionExpanded[key] = true;
+        }
+
+        _detailSectionTitles[key] = title;
+
+        var header = CreateDisclosureHeaderButton(title);
+        header.Pressed += () => ToggleDetailSection(key);
+        _detailSectionHeaders[key] = header;
+        parent.AddChild(header);
 
         var grid = new GridContainer
         {
-            Columns = 2,
+            Columns = 1,
+            MouseFilter = MouseFilterEnum.Ignore,
         };
         grid.AddThemeConstantOverride("h_separation", 10);
         grid.AddThemeConstantOverride("v_separation", 6);
+        _detailSectionBodies[key] = grid;
         parent.AddChild(grid);
 
         foreach (var row in rows)
         {
             grid.AddChild(row);
         }
+    }
+
+    private Button CreateDisclosureHeaderButton(string title)
+    {
+        var button = GD.Load<PackedScene>("res://Controls/DisclosureHeader.tscn").Instantiate<Button>();
+        button.Text = $"▾ {title}";
+        button.MouseFilter = MouseFilterEnum.Stop;
+        button.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        button.AddThemeColorOverride("font_color", new Color("#C9D4E5"));
+        button.AddThemeColorOverride("font_hover_color", new Color("#FFFFFF"));
+        return button;
+    }
+
+    private Button CreateDetailCollapsedStripButton()
+    {
+        var button = new Button
+        {
+            Visible = false,
+            Text = "▸\n⚠ 0\n↻ 0",
+            Flat = true,
+            FocusMode = FocusModeEnum.None,
+            MouseFilter = MouseFilterEnum.Stop,
+            CustomMinimumSize = new Vector2(DetailColumnCollapsedWidth, 0),
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            TooltipText = "정보 패널 펼치기",
+        };
+        button.AddThemeFontSizeOverride("font_size", 12);
+        button.AddThemeColorOverride("font_color", new Color("#C9D4E5"));
+        button.AddThemeColorOverride("font_hover_color", new Color("#FFFFFF"));
+        return button;
+    }
+
+    private void ToggleDetailColumnCollapse()
+    {
+        SetDetailColumnCollapsed(!_detailColumnCollapsed);
+    }
+
+    private void ExpandDetailPanelFromStrip()
+    {
+        SetDetailColumnCollapsed(false);
+    }
+
+    private void SetDetailColumnCollapsed(bool collapsed)
+    {
+        if (_detailColumnCollapsed && !collapsed)
+        {
+            _skipNextDetailWidthCapture = true;
+        }
+
+        _detailColumnCollapsed = collapsed;
+        RefreshDetailColumnChrome();
+        RefreshLayoutSizing();
+    }
+
+    private void RefreshDetailColumnChrome()
+    {
+        if (_detailScroll is not null)
+        {
+            _detailScroll.Visible = !_detailColumnCollapsed;
+        }
+
+        if (_detailCollapsedStripButton is not null)
+        {
+            _detailCollapsedStripButton.Visible = _detailColumnCollapsed;
+            _detailCollapsedStripButton.Text = $"▸\n⚠ {_warningCenter.Count}\n↻ {_recoveryQueueItemCount}";
+        }
+
+        if (_detailPanelToggleButton is not null)
+        {
+            _detailPanelToggleButton.Text = _detailColumnCollapsed
+                ? "▸ 정보 패널"
+                : $"▾ 정보 패널 ({Math.Round(_detailColumnWidth)}px)";
+            _detailPanelToggleButton.TooltipText = _detailColumnCollapsed ? "정보 패널 펼치기" : "정보 패널 접기";
+        }
+    }
+
+    private void ToggleDetailSection(string key)
+    {
+        if (_recoveryQueueExpanded)
+        {
+            _recoveryQueueExpanded = false;
+        }
+        else
+        {
+            _detailSectionExpanded[key] = !_detailSectionExpanded.GetValueOrDefault(key, true);
+        }
+
+        RefreshDisclosureControls(animate: true);
+    }
+
+    private void ToggleRecoveryQueueSection()
+    {
+        if (!_recoveryQueueActive)
+        {
+            return;
+        }
+
+        _recoveryQueueExpanded = !_recoveryQueueExpanded;
+        RefreshDisclosureControls();
+    }
+
+    private void RefreshRecoveryQueueStack(RecoveryQueueSnapshot snapshot)
+    {
+        _recoveryQueueActive = snapshot.IsActive && snapshot.Items.Count > 0;
+        _recoveryQueueItemCount = snapshot.Items.Count;
+        if (!_recoveryQueueActive)
+        {
+            _recoveryQueueExpanded = false;
+        }
+
+        RefreshDisclosureControls();
+    }
+
+    private void RefreshDisclosureControls(bool animate = false)
+    {
+        var stackFocus = _recoveryQueueActive && _recoveryQueueExpanded;
+        foreach (var (key, body) in _detailSectionBodies)
+        {
+            var expanded = _detailSectionExpanded.GetValueOrDefault(key, true);
+            var visible = expanded && !stackFocus;
+            SetDisclosureBodyVisible(body, visible, animate);
+
+            if (_detailSectionHeaders.TryGetValue(key, out var header))
+            {
+                var title = _detailSectionTitles.GetValueOrDefault(key, key);
+                header.Text = $"{(visible ? "▾" : "▸")} {title}";
+                header.TooltipText = visible ? "접기" : "펼치기";
+            }
+        }
+
+        if (_recoveryQueueStack is not null)
+        {
+            _recoveryQueueStack.Visible = _recoveryQueueActive;
+        }
+
+        if (_recoveryQueueHeaderButton is not null)
+        {
+            _recoveryQueueHeaderButton.Text = $"{(_recoveryQueueExpanded ? "▾" : "▸")} 복구 큐 ({_recoveryQueueItemCount})";
+            _recoveryQueueHeaderButton.TooltipText = _recoveryQueueExpanded ? "복구 큐 접기" : "복구 큐 펼치기";
+        }
+
+        if (_recoveryQueueBody is not null)
+        {
+            SetDisclosureBodyVisible(_recoveryQueueBody, _recoveryQueueActive && _recoveryQueueExpanded, animate);
+        }
+
+        if (_recoveryQueuePanel is not null)
+        {
+            _recoveryQueuePanel.Visible = _recoveryQueueActive && _recoveryQueueExpanded;
+        }
+    }
+
+    private void SetDisclosureBodyVisible(Control body, bool visible, bool animate)
+    {
+        var now = GetNowSeconds();
+        if (_disclosureAnimationsUntil.TryGetValue(body, out var untilSeconds) && untilSeconds > now && !animate)
+        {
+            return;
+        }
+
+        if (!animate)
+        {
+            _disclosureAnimationsUntil.Remove(body);
+            body.Visible = visible;
+            body.Modulate = WithAlpha(body.Modulate, 1.0f);
+            return;
+        }
+
+        if (body.Visible == visible && body.Modulate.A >= 0.99f)
+        {
+            return;
+        }
+
+        _disclosureAnimationsUntil[body] = now + 0.12d;
+        var tween = CreateTween();
+        if (visible)
+        {
+            body.Visible = true;
+            body.Modulate = WithAlpha(body.Modulate, 0.0f);
+            tween.TweenProperty(body, "modulate:a", 1.0f, 0.10d);
+            tween.Finished += () => _disclosureAnimationsUntil.Remove(body);
+            return;
+        }
+
+        body.Modulate = WithAlpha(body.Modulate, 1.0f);
+        tween.TweenProperty(body, "modulate:a", 0.0f, 0.10d);
+        tween.Finished += () =>
+        {
+            body.Visible = false;
+            body.Modulate = WithAlpha(body.Modulate, 1.0f);
+            _disclosureAnimationsUntil.Remove(body);
+        };
+    }
+
+    private static Color WithAlpha(Color color, float alpha)
+    {
+        return new Color(color.R, color.G, color.B, alpha);
     }
 
     private Node CreateDetailRow(Label label, Label valueLabel)
@@ -881,11 +1170,15 @@ public partial class Main : Control
         StyleDetailLabel(label);
         StyleDetailValue(valueLabel);
 
-        var pair = new HBoxContainer();
+        var pair = new HBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+        };
         pair.AddChild(label);
         panel = new PanelContainer
         {
-            CustomMinimumSize = new Vector2(178, 0),
+            CustomMinimumSize = new Vector2(132, 0),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
         };
         panel.AddThemeStyleboxOverride("panel", CreateFlatPanel(new Color(0.07f, 0.10f, 0.15f, 0.46f), new Color(0.20f, 0.28f, 0.39f, 0.55f)));
         panel.AddChild(valueLabel);
@@ -895,7 +1188,7 @@ public partial class Main : Control
 
     private static void StyleDetailLabel(Label label)
     {
-        label.CustomMinimumSize = new Vector2(68, 0);
+        label.CustomMinimumSize = new Vector2(58, 0);
         label.Modulate = new Color("#7D8EA8");
         label.AddThemeFontSizeOverride("font_size", 11);
     }
@@ -942,22 +1235,52 @@ public partial class Main : Control
 
     private void RefreshLayoutSizing()
     {
-        if (_topBar is null || _contentSplit is null || _detailPanel is null)
+        if (_topBar is null || _contentSplit is null || _viewStack is null || _boardScroll is null || _detailPanel is null)
         {
             return;
         }
 
         _topBar.CustomMinimumSize = new Vector2(0, TopHudHeight);
-        _detailPanel.CustomMinimumSize = new Vector2(DetailColumnWidth, 0);
+        _viewStack.CustomMinimumSize = Vector2.Zero;
+        _viewStack.ClipContents = true;
+        _boardScroll.CustomMinimumSize = Vector2.Zero;
+        _boardScroll.ClipContents = true;
         var availableWidth = _contentSplit.Size.X;
-        if (availableWidth > DetailColumnWidth)
+        if (!_detailColumnSizingInitialized && availableWidth > DetailColumnDefaultWidth)
         {
-            _contentSplit.SplitOffset = (int)Math.Max(0.0f, availableWidth - DetailColumnWidth);
+            _detailColumnSizingInitialized = true;
         }
+        else if (_skipNextDetailWidthCapture)
+        {
+            _skipNextDetailWidthCapture = false;
+        }
+        else if (!_detailColumnCollapsed && availableWidth > DetailColumnMinWidth)
+        {
+            var currentRightWidth = availableWidth - _contentSplit.SplitOffset;
+            if (currentRightWidth > 0)
+            {
+                _detailColumnWidth = Math.Clamp(currentRightWidth, DetailColumnMinWidth, DetailColumnMaxWidth);
+            }
+        }
+
+        var targetWidth = _detailColumnCollapsed ? DetailColumnCollapsedWidth : _detailColumnWidth;
+        _detailPanel.CustomMinimumSize = new Vector2(_detailColumnCollapsed ? DetailColumnCollapsedWidth : DetailColumnMinWidth, 0);
+        _contentSplit.AddThemeConstantOverride("separation", 10);
+        if (availableWidth > targetWidth)
+        {
+            _contentSplit.SplitOffset = (int)Math.Max(0.0f, availableWidth - targetWidth);
+        }
+
+        RefreshDetailColumnChrome();
     }
 
     private void SelectFlight(string flightNumber)
     {
+        if (_detailColumnCollapsed)
+        {
+            SetDetailColumnCollapsed(false);
+        }
+
         _selectedFlightNumber = flightNumber;
         RefreshViewsAndDetails();
     }
@@ -1253,9 +1576,12 @@ public partial class Main : Control
                     ?.FlightNumber;
             }
 
+            _slotBoard.SetContractRotationIds(BuildActiveContractRotationIds());
             _slotBoard.SetBoardState(_boardSnapshot, _selectedFlightNumber, _dragFlightNumber, _dragSlotTime, _dragStandId, _dragRejectionReason, _slotPreviews, _standPreviews);
             _towerView.SetTowerState(_towerLayout, _towerTracker?.BuildViewState(), _boardSnapshot, _selectedFlightNumber);
-            _recoveryQueuePanel.SetQueue(_session.BuildRecoveryQueue());
+            var recoveryQueue = _session.BuildRecoveryQueue();
+            _recoveryQueuePanel.SetQueue(recoveryQueue);
+            RefreshRecoveryQueueStack(recoveryQueue);
             RefreshDiversionPanel();
             RefreshBoardZoomButtons();
             RefreshDetailPanel();
@@ -1274,6 +1600,7 @@ public partial class Main : Control
             return;
         }
 
+        _slotBoard.SetContractRotationIds(BuildActiveContractRotationIds());
         _slotBoard.SetBoardState(_boardSnapshot, _selectedFlightNumber, _dragFlightNumber, _dragSlotTime, _dragStandId, _dragRejectionReason, _slotPreviews, _standPreviews);
     }
 
@@ -1323,6 +1650,7 @@ public partial class Main : Control
             _aircraftValueLabel.Text = "-";
             _slotValueLabel.Text = "-";
             _linkValueLabel.Text = "-";
+            _contractValueLabel.Text = "-";
             _waitingValueLabel.Text = "-";
             _passengerValueLabel.Text = "-";
             _satisfactionValueLabel.Text = "-";
@@ -1337,8 +1665,9 @@ public partial class Main : Control
         _statusValueLabel.Text = FormatDisplayStatus(selectedFlight.StatusText);
         _inboundStatusValueLabel.Text = BuildInboundStatusSummary(selectedFlight);
         _aircraftValueLabel.Text = selectedFlight.AircraftId;
-        _slotValueLabel.Text = $"{selectedFlight.SlotTime:hh\\:mm} ({selectedFlight.RunwayId})";
+        _slotValueLabel.Text = BuildRunwayTimingSummary(selectedFlight);
         _linkValueLabel.Text = BuildLinkSummary(selectedFlight);
+        _contractValueLabel.Text = BuildContractSummary(selectedFlight);
         _waitingValueLabel.Text = selectedFlight.WaitingReason is null
             ? "지상 대기 없음"
             : selectedFlight.ExpectedWaitMinutes.HasValue
@@ -1395,6 +1724,44 @@ public partial class Main : Control
             ? " / 리모트 — 버스 +10분"
             : string.Empty;
         return $"{selectedFlight.LinkedFlightNumber} / 기체 {selectedFlight.AircraftId} / 스탠드 {standText}{penaltyText}";
+    }
+
+    private IReadOnlyList<string> BuildActiveContractRotationIds()
+    {
+        if (!_isCampaignMode || _campaignSave?.ActiveContracts is null)
+        {
+            return Array.Empty<string>();
+        }
+
+        return _boardSnapshot?.Flights
+            .Select(flight => flight.RotationId)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(rotationId => FindActiveContractForRotation(rotationId) is not null)
+            .ToArray() ?? Array.Empty<string>();
+    }
+
+    private string BuildContractSummary(BoardFlightSnapshot selectedFlight)
+    {
+        var contract = FindActiveContractForRotation(selectedFlight.RotationId);
+        if (contract is null)
+        {
+            return "일반 운항";
+        }
+
+        return $"{contract.DisplayName} · 잔여 {contract.RemainingDays}일 · 출발 보너스 {contract.RevenueBonusPerDeparture:N0}원";
+    }
+
+    private CampaignContractSaveData? FindActiveContractForRotation(string rotationId)
+    {
+        if (!_isCampaignMode || _campaignSave?.ActiveContracts is null)
+        {
+            return null;
+        }
+
+        return _campaignSave.ActiveContracts.FirstOrDefault(contract =>
+            contract.RemainingDays > 0 &&
+            !string.IsNullOrWhiteSpace(contract.ContractId) &&
+            rotationId.StartsWith($"{contract.ContractId}-", StringComparison.OrdinalIgnoreCase));
     }
 
     private static string BuildInboundStatusSummary(BoardFlightSnapshot selectedFlight)
@@ -1601,6 +1968,14 @@ public partial class Main : Control
                 string.Equals(level, "ERROR", StringComparison.OrdinalIgnoreCase) ? ToastSeverity.Error : ToastSeverity.Warning,
                 targetFlight: content.TargetFlight);
         }
+    }
+
+    private static string BuildRunwayTimingSummary(BoardFlightSnapshot flight)
+    {
+        var actualTime = flight.SlotTime + TimeSpan.FromMinutes(Math.Max(0, flight.DelayMinutes));
+        var action = flight.OperationType == RunwayOperationType.Arrival ? "예상 도착" : "예상 이륙";
+        var delayText = flight.DelayMinutes > 0 ? $" (+{flight.DelayMinutes}분)" : string.Empty;
+        return $"슬롯 {flight.SlotTime:hh\\:mm} · {action} {actualTime:hh\\:mm}{delayText}\n{flight.RunwayId}";
     }
 
     private void PushUiToast(string message, bool isError)
@@ -2192,6 +2567,58 @@ public partial class Main : Control
         _recoveryQueuePanel.ShowDragPreviewForCapture(fromIndex, hoverIndex);
     }
 
+    private void ApplyCaptureDisclosureIfRequested()
+    {
+        var collapsedSections = System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_CAPTURE_DETAIL_COLLAPSED");
+        if (!string.IsNullOrWhiteSpace(collapsedSections))
+        {
+            foreach (var section in collapsedSections.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                var key = ResolveDetailSectionKey(section);
+                if (key is not null)
+                {
+                    _detailSectionExpanded[key] = false;
+                }
+            }
+        }
+
+        if (string.Equals(System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_CAPTURE_RECOVERY_EXPANDED"), "1", StringComparison.OrdinalIgnoreCase))
+        {
+            _recoveryQueueExpanded = _recoveryQueueActive;
+        }
+
+        RefreshDisclosureControls();
+    }
+
+    private void ApplyCaptureDetailColumnIfRequested()
+    {
+        var widthText = System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_CAPTURE_DETAIL_WIDTH");
+        if (float.TryParse(widthText, out var width))
+        {
+            _detailColumnWidth = Math.Clamp(width, DetailColumnMinWidth, DetailColumnMaxWidth);
+        }
+
+        if (string.Equals(System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_CAPTURE_DETAIL_COLUMN_COLLAPSED"), "1", StringComparison.OrdinalIgnoreCase))
+        {
+            _detailColumnCollapsed = true;
+        }
+
+        RefreshDetailColumnChrome();
+        RefreshLayoutSizing();
+    }
+
+    private static string? ResolveDetailSectionKey(string value)
+    {
+        return value.Trim().ToLowerInvariant() switch
+        {
+            "flight" or "flight-info" or "info" => DetailSectionFlightInfo,
+            "assignment" or "assign" or "slot" => DetailSectionAssignment,
+            "ground" or "passenger" or "satisfaction" => DetailSectionGround,
+            "preview" => DetailSectionPreview,
+            _ => null,
+        };
+    }
+
     private void ApplyCaptureWarningCenterIfRequested()
     {
         if (!string.Equals(System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_CAPTURE_WARNING_CENTER"), "1", StringComparison.OrdinalIgnoreCase))
@@ -2237,6 +2664,38 @@ public partial class Main : Control
         _slotBoard.SetChainLayerVisible(true);
     }
 
+    private void ApplyCaptureAirlineTagLayerIfRequested()
+    {
+        if (!string.Equals(System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_CAPTURE_AIRLINE_TAG_LAYER"), "1", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        _showAirlineTagLayer = true;
+        _airlineTagLayerButton.SetPressedNoSignal(true);
+        _slotBoard.SetAirlineTagLayerVisible(true);
+    }
+
+    private void ApplyCaptureContractSelectionIfRequested()
+    {
+        if (!string.Equals(System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_CAPTURE_SELECT_CONTRACT"), "1", StringComparison.OrdinalIgnoreCase) ||
+            _boardSnapshot is null)
+        {
+            return;
+        }
+
+        var contractFlight = _boardSnapshot.Flights
+            .OrderBy(flight => flight.SlotTime)
+            .FirstOrDefault(flight => FindActiveContractForRotation(flight.RotationId) is not null);
+        if (contractFlight is null)
+        {
+            return;
+        }
+
+        _selectedFlightNumber = contractFlight.FlightNumber;
+        RefreshViewsAndDetails();
+    }
+
     private async void CaptureViewSoon()
     {
         try
@@ -2244,13 +2703,28 @@ public partial class Main : Control
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
-            var outputPath = !string.IsNullOrWhiteSpace(_captureTowerPath) ? _captureTowerPath : _captureBoardPath;
+            var isShellCapture = !string.IsNullOrWhiteSpace(_captureShellPath);
+            var outputPath = isShellCapture
+                ? _captureShellPath
+                : !string.IsNullOrWhiteSpace(_captureTowerPath) ? _captureTowerPath : _captureBoardPath;
             if (string.IsNullOrWhiteSpace(outputPath))
             {
                 return;
             }
 
-            if (!string.IsNullOrWhiteSpace(_captureTowerPath))
+            if (isShellCapture)
+            {
+                _titleScreen.MoveToFront();
+                if (_airportSelectScreen.Visible)
+                {
+                    _airportSelectScreen.MoveToFront();
+                }
+                else if (_dayBriefingScreen.Visible)
+                {
+                    _dayBriefingScreen.MoveToFront();
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(_captureTowerPath))
             {
                 SetView(ActiveView.Tower);
             }
@@ -2265,10 +2739,13 @@ public partial class Main : Control
                 Directory.CreateDirectory(directory);
             }
 
-            RefreshViewsAndDetails();
+            if (!isShellCapture)
+            {
+                RefreshViewsAndDetails();
+            }
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
-            if (string.IsNullOrWhiteSpace(_captureTowerPath) && _boardSnapshot is not null)
+            if (!isShellCapture && string.IsNullOrWhiteSpace(_captureTowerPath) && _boardSnapshot is not null)
             {
                 var targetScroll = _dragSlotTime.HasValue
                     ? _slotBoard.GetScrollXForCenterTime(_dragSlotTime.Value, _boardScroll.Size.X)
@@ -2285,9 +2762,20 @@ public partial class Main : Control
                 await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             }
 
-            var image = GetViewport().GetTexture().GetImage();
+            var image = GetViewport().GetTexture()?.GetImage();
+            if (image is null)
+            {
+                GD.Print($"View capture skipped: viewport texture unavailable path={outputPath}");
+                if (!string.Equals(System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_CAPTURE_EXIT"), "0", StringComparison.OrdinalIgnoreCase))
+                {
+                    GetTree().Quit();
+                }
+
+                return;
+            }
+
             var saveError = image.SavePng(outputPath);
-            if (string.IsNullOrWhiteSpace(_captureTowerPath) && _boardSnapshot is not null)
+            if (!isShellCapture && string.IsNullOrWhiteSpace(_captureTowerPath) && _boardSnapshot is not null)
             {
                 GD.Print(
                     $"Board render metrics: flights={_boardSnapshot.Flights.Count} zoom={_slotBoard.Zoom} drawMs={_slotBoard.LastDrawDurationMilliseconds:F3}");

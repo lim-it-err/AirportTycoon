@@ -32,10 +32,11 @@ public partial class TitleScreenControl : Control
         _quitButton.Pressed += () => QuitRequested?.Invoke();
     }
 
-    public void SetState(bool hasSave, string? saveSummary, string runtimeVersion)
+    public void SetState(bool hasSave, string? saveSummary, string runtimeVersion, bool showFreeDay = true)
     {
         _continueButton.Visible = hasSave;
-        _continueSummaryLabel.Visible = hasSave;
+        _freeDayButton.Visible = showFreeDay;
+        _continueSummaryLabel.Visible = hasSave || !string.IsNullOrWhiteSpace(saveSummary);
         _continueSummaryLabel.Text = string.IsNullOrWhiteSpace(saveSummary)
             ? "저장된 캠페인 없음"
             : saveSummary;

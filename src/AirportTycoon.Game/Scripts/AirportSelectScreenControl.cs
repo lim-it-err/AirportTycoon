@@ -31,6 +31,7 @@ public partial class AirportSelectScreenControl : Control
             };
 
             _cards[index] = new AirportCardNodes(
+                GetNode<Control>($"Root/CardRow/Card{index + 1}"),
                 GetNode<Label>($"{prefix}/TitleLabel"),
                 GetNode<Label>($"{prefix}/DifficultyLabel"),
                 GetNode<Label>($"{prefix}/FlightCountLabel"),
@@ -59,6 +60,7 @@ public partial class AirportSelectScreenControl : Control
     }
 
     private sealed record AirportCardNodes(
+        Control Root,
         Label Title,
         Label Difficulty,
         Label FlightCount,
@@ -71,7 +73,7 @@ public partial class AirportSelectScreenControl : Control
     {
         public void SetVisible(bool visible)
         {
-            Title.GetParent<Control>().GetParent<Control>().GetParent<Control>().Visible = visible;
+            Root.Visible = visible;
         }
 
         public void SetCard(CampaignAirportCard card)

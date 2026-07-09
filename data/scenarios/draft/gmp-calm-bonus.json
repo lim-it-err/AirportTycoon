@@ -1,0 +1,512 @@
+﻿{
+    "scenarioId":  "gmp-calm-bonus",
+    "runwayId":  "RWY14R",
+    "startTime":  "06:00",
+    "endTime":  "23:00",
+    "busFleet":  {
+                     "count":  3,
+                     "roundTripMinutes":  8
+                 },
+    "stands":  [
+                   {
+                       "standId":  "G1",
+                       "type":  "contact-single"
+                   },
+                   {
+                       "standId":  "G2",
+                       "type":  "contact-single"
+                   },
+                   {
+                       "standId":  "G3",
+                       "type":  "contact-single"
+                   },
+                   {
+                       "standId":  "G4",
+                       "type":  "contact-single"
+                   },
+                   {
+                       "standId":  "G5",
+                       "type":  "contact-single"
+                   },
+                   {
+                       "standId":  "G6",
+                       "type":  "contact-double"
+                   },
+                   {
+                       "standId":  "R1",
+                       "type":  "remote"
+                   },
+                   {
+                       "standId":  "R2",
+                       "type":  "remote"
+                   },
+                   {
+                       "standId":  "R3",
+                       "type":  "remote"
+                   }
+               ],
+    "rotations":  [
+                      {
+                          "rotationId":  "ROT-CB-001",
+                          "aircraftId":  "CBG001",
+                          "aircraftType":  "B738",
+                          "arrivalFlightNumber":  "KE5501",
+                          "departureFlightNumber":  "KE5502",
+                          "arrivalSlotTime":  "06:30",
+                          "departureSlotTime":  "07:15",
+                          "minimumTurnaroundMinutes":  35,
+                          "randomArrivalDelayMaxMinutes":  1,
+                          "loadFactor":  0.7
+                      },
+                      {
+                          "rotationId":  "ROT-CB-002",
+                          "aircraftId":  "CBG002",
+                          "aircraftType":  "A321",
+                          "arrivalFlightNumber":  "OZ5503",
+                          "departureFlightNumber":  "OZ5504",
+                          "arrivalSlotTime":  "07:00",
+                          "departureSlotTime":  "07:45",
+                          "minimumTurnaroundMinutes":  35,
+                          "randomArrivalDelayMaxMinutes":  2,
+                          "loadFactor":  0.72
+                      },
+                      {
+                          "rotationId":  "ROT-CB-003",
+                          "aircraftId":  "CBG003",
+                          "aircraftType":  "B738",
+                          "arrivalFlightNumber":  "BX5505",
+                          "departureFlightNumber":  "BX5506",
+                          "arrivalSlotTime":  "07:30",
+                          "departureSlotTime":  "08:15",
+                          "minimumTurnaroundMinutes":  35,
+                          "randomArrivalDelayMaxMinutes":  3,
+                          "loadFactor":  0.74
+                      },
+                      {
+                          "rotationId":  "ROT-CB-004",
+                          "aircraftId":  "CBG004",
+                          "aircraftType":  "A321",
+                          "arrivalFlightNumber":  "LJ5507",
+                          "departureFlightNumber":  "LJ5508",
+                          "arrivalSlotTime":  "08:00",
+                          "departureSlotTime":  "08:45",
+                          "minimumTurnaroundMinutes":  35,
+                          "randomArrivalDelayMaxMinutes":  4,
+                          "loadFactor":  0.76
+                      },
+                      {
+                          "rotationId":  "ROT-CB-005",
+                          "aircraftId":  "CBG005",
+                          "aircraftType":  "B738",
+                          "arrivalFlightNumber":  "TW5509",
+                          "departureFlightNumber":  "TW5510",
+                          "arrivalSlotTime":  "08:30",
+                          "departureSlotTime":  "09:15",
+                          "minimumTurnaroundMinutes":  35,
+                          "randomArrivalDelayMaxMinutes":  0,
+                          "loadFactor":  0.78
+                      },
+                      {
+                          "rotationId":  "ROT-CB-006",
+                          "aircraftId":  "CBG006",
+                          "aircraftType":  "A321",
+                          "arrivalFlightNumber":  "KE5511",
+                          "departureFlightNumber":  "KE5512",
+                          "arrivalSlotTime":  "09:00",
+                          "departureSlotTime":  "09:45",
+                          "minimumTurnaroundMinutes":  35,
+                          "randomArrivalDelayMaxMinutes":  1,
+                          "loadFactor":  0.8
+                      },
+                      {
+                          "rotationId":  "ROT-CB-007",
+                          "aircraftId":  "CBG007",
+                          "aircraftType":  "B738",
+                          "arrivalFlightNumber":  "OZ5513",
+                          "departureFlightNumber":  "OZ5514",
+                          "arrivalSlotTime":  "09:30",
+                          "departureSlotTime":  "10:15",
+                          "minimumTurnaroundMinutes":  35,
+                          "randomArrivalDelayMaxMinutes":  2,
+                          "loadFactor":  0.82
+                      },
+                      {
+                          "rotationId":  "ROT-CB-008",
+                          "aircraftId":  "CBG008",
+                          "aircraftType":  "A321",
+                          "arrivalFlightNumber":  "BX5515",
+                          "departureFlightNumber":  "BX5516",
+                          "arrivalSlotTime":  "10:00",
+                          "departureSlotTime":  "10:45",
+                          "minimumTurnaroundMinutes":  35,
+                          "randomArrivalDelayMaxMinutes":  3,
+                          "loadFactor":  0.84
+                      },
+                      {
+                          "rotationId":  "ROT-CB-009",
+                          "aircraftId":  "CBG009",
+                          "aircraftType":  "B738",
+                          "arrivalFlightNumber":  "LJ5517",
+                          "departureFlightNumber":  "LJ5518",
+                          "arrivalSlotTime":  "10:30",
+                          "departureSlotTime":  "11:15",
+                          "minimumTurnaroundMinutes":  35,
+                          "randomArrivalDelayMaxMinutes":  4,
+                          "loadFactor":  0.86
+                      },
+                      {
+                          "rotationId":  "ROT-CB-010",
+                          "aircraftId":  "CBG010",
+                          "aircraftType":  "A321",
+                          "arrivalFlightNumber":  "TW5519",
+                          "departureFlightNumber":  "TW5520",
+                          "arrivalSlotTime":  "11:00",
+                          "departureSlotTime":  "11:45",
+                          "minimumTurnaroundMinutes":  35,
+                          "randomArrivalDelayMaxMinutes":  0,
+                          "loadFactor":  0.68
+                      },
+                      {
+                          "rotationId":  "ROT-CB-011",
+                          "aircraftId":  "CBG011",
+                          "aircraftType":  "B738",
+                          "arrivalFlightNumber":  "KE5521",
+                          "departureFlightNumber":  "KE5522",
+                          "arrivalSlotTime":  "11:30",
+                          "departureSlotTime":  "12:15",
+                          "minimumTurnaroundMinutes":  35,
+                          "randomArrivalDelayMaxMinutes":  1,
+                          "loadFactor":  0.7
+                      },
+                      {
+                          "rotationId":  "ROT-CB-012",
+                          "aircraftId":  "CBG012",
+                          "aircraftType":  "A321",
+                          "arrivalFlightNumber":  "OZ5523",
+                          "departureFlightNumber":  "OZ5524",
+                          "arrivalSlotTime":  "12:00",
+                          "departureSlotTime":  "12:45",
+                          "minimumTurnaroundMinutes":  35,
+                          "randomArrivalDelayMaxMinutes":  2,
+                          "loadFactor":  0.72
+                      },
+                      {
+                          "rotationId":  "ROT-CB-013",
+                          "aircraftId":  "CBG013",
+                          "aircraftType":  "B738",
+                          "arrivalFlightNumber":  "BX5525",
+                          "departureFlightNumber":  "BX5526",
+                          "arrivalSlotTime":  "12:30",
+                          "departureSlotTime":  "13:15",
+                          "minimumTurnaroundMinutes":  35,
+                          "randomArrivalDelayMaxMinutes":  3,
+                          "loadFactor":  0.74
+                      },
+                      {
+                          "rotationId":  "ROT-CB-014",
+                          "aircraftId":  "CBG014",
+                          "aircraftType":  "A321",
+                          "arrivalFlightNumber":  "LJ5527",
+                          "departureFlightNumber":  "LJ5528",
+                          "arrivalSlotTime":  "13:00",
+                          "departureSlotTime":  "13:45",
+                          "minimumTurnaroundMinutes":  35,
+                          "randomArrivalDelayMaxMinutes":  4,
+                          "loadFactor":  0.76
+                      },
+                      {
+                          "rotationId":  "ROT-CB-015",
+                          "aircraftId":  "CBG015",
+                          "aircraftType":  "B738",
+                          "arrivalFlightNumber":  "TW5529",
+                          "departureFlightNumber":  "TW5530",
+                          "arrivalSlotTime":  "13:30",
+                          "departureSlotTime":  "14:15",
+                          "minimumTurnaroundMinutes":  35,
+                          "randomArrivalDelayMaxMinutes":  0,
+                          "loadFactor":  0.78
+                      },
+                      {
+                          "rotationId":  "ROT-CB-016",
+                          "aircraftId":  "CBG016",
+                          "aircraftType":  "A321",
+                          "arrivalFlightNumber":  "KE5531",
+                          "departureFlightNumber":  "KE5532",
+                          "arrivalSlotTime":  "14:00",
+                          "departureSlotTime":  "14:45",
+                          "minimumTurnaroundMinutes":  35,
+                          "randomArrivalDelayMaxMinutes":  1,
+                          "loadFactor":  0.8
+                      },
+                      {
+                          "rotationId":  "ROT-CB-017",
+                          "aircraftId":  "CBG017",
+                          "aircraftType":  "B738",
+                          "arrivalFlightNumber":  "OZ5533",
+                          "departureFlightNumber":  "OZ5534",
+                          "arrivalSlotTime":  "14:30",
+                          "departureSlotTime":  "15:15",
+                          "minimumTurnaroundMinutes":  35,
+                          "randomArrivalDelayMaxMinutes":  2,
+                          "loadFactor":  0.82
+                      },
+                      {
+                          "rotationId":  "ROT-CB-018",
+                          "aircraftId":  "CBG018",
+                          "aircraftType":  "A321",
+                          "arrivalFlightNumber":  "BX5535",
+                          "departureFlightNumber":  "BX5536",
+                          "arrivalSlotTime":  "15:00",
+                          "departureSlotTime":  "15:45",
+                          "minimumTurnaroundMinutes":  35,
+                          "randomArrivalDelayMaxMinutes":  3,
+                          "loadFactor":  0.84
+                      },
+                      {
+                          "rotationId":  "ROT-CB-019",
+                          "aircraftId":  "CBG019",
+                          "aircraftType":  "B738",
+                          "arrivalFlightNumber":  "LJ5537",
+                          "departureFlightNumber":  "LJ5538",
+                          "arrivalSlotTime":  "15:30",
+                          "departureSlotTime":  "16:15",
+                          "minimumTurnaroundMinutes":  35,
+                          "randomArrivalDelayMaxMinutes":  4,
+                          "loadFactor":  0.86
+                      },
+                      {
+                          "rotationId":  "ROT-CB-020",
+                          "aircraftId":  "CBG020",
+                          "aircraftType":  "A321",
+                          "arrivalFlightNumber":  "TW5539",
+                          "departureFlightNumber":  "TW5540",
+                          "arrivalSlotTime":  "16:00",
+                          "departureSlotTime":  "16:45",
+                          "minimumTurnaroundMinutes":  35,
+                          "randomArrivalDelayMaxMinutes":  0,
+                          "loadFactor":  0.68
+                      },
+                      {
+                          "rotationId":  "ROT-CB-021",
+                          "aircraftId":  "CBG021",
+                          "aircraftType":  "B738",
+                          "arrivalFlightNumber":  "KE5541",
+                          "departureFlightNumber":  "KE5542",
+                          "arrivalSlotTime":  "16:30",
+                          "departureSlotTime":  "17:15",
+                          "minimumTurnaroundMinutes":  35,
+                          "randomArrivalDelayMaxMinutes":  1,
+                          "loadFactor":  0.7
+                      },
+                      {
+                          "rotationId":  "ROT-CB-022",
+                          "aircraftId":  "CBG022",
+                          "aircraftType":  "A321",
+                          "arrivalFlightNumber":  "OZ5543",
+                          "departureFlightNumber":  "OZ5544",
+                          "arrivalSlotTime":  "17:00",
+                          "departureSlotTime":  "17:45",
+                          "minimumTurnaroundMinutes":  35,
+                          "randomArrivalDelayMaxMinutes":  2,
+                          "loadFactor":  0.72
+                      },
+                      {
+                          "rotationId":  "ROT-CB-023",
+                          "aircraftId":  "CBG023",
+                          "aircraftType":  "B738",
+                          "arrivalFlightNumber":  "BX5545",
+                          "departureFlightNumber":  "BX5546",
+                          "arrivalSlotTime":  "17:30",
+                          "departureSlotTime":  "18:15",
+                          "minimumTurnaroundMinutes":  35,
+                          "randomArrivalDelayMaxMinutes":  3,
+                          "loadFactor":  0.74
+                      },
+                      {
+                          "rotationId":  "ROT-CB-024",
+                          "aircraftId":  "CBG024",
+                          "aircraftType":  "A321",
+                          "arrivalFlightNumber":  "LJ5547",
+                          "departureFlightNumber":  "LJ5548",
+                          "arrivalSlotTime":  "18:00",
+                          "departureSlotTime":  "18:45",
+                          "minimumTurnaroundMinutes":  35,
+                          "randomArrivalDelayMaxMinutes":  4,
+                          "loadFactor":  0.76
+                      },
+                      {
+                          "rotationId":  "ROT-CB-025",
+                          "aircraftId":  "CBG025",
+                          "aircraftType":  "B738",
+                          "arrivalFlightNumber":  "TW5549",
+                          "departureFlightNumber":  "TW5550",
+                          "arrivalSlotTime":  "18:30",
+                          "departureSlotTime":  "19:15",
+                          "minimumTurnaroundMinutes":  35,
+                          "randomArrivalDelayMaxMinutes":  0,
+                          "loadFactor":  0.78
+                      },
+                      {
+                          "rotationId":  "ROT-CB-026",
+                          "aircraftId":  "CBG026",
+                          "aircraftType":  "A321",
+                          "arrivalFlightNumber":  "KE5551",
+                          "departureFlightNumber":  "KE5552",
+                          "arrivalSlotTime":  "19:00",
+                          "departureSlotTime":  "19:45",
+                          "minimumTurnaroundMinutes":  35,
+                          "randomArrivalDelayMaxMinutes":  1,
+                          "loadFactor":  0.8
+                      },
+                      {
+                          "rotationId":  "ROT-CB-027",
+                          "aircraftId":  "CBG027",
+                          "aircraftType":  "B738",
+                          "arrivalFlightNumber":  "OZ5553",
+                          "departureFlightNumber":  "OZ5554",
+                          "arrivalSlotTime":  "19:30",
+                          "departureSlotTime":  "20:15",
+                          "minimumTurnaroundMinutes":  35,
+                          "randomArrivalDelayMaxMinutes":  2,
+                          "loadFactor":  0.82
+                      },
+                      {
+                          "rotationId":  "ROT-CB-028",
+                          "aircraftId":  "CBG028",
+                          "aircraftType":  "A321",
+                          "arrivalFlightNumber":  "BX5555",
+                          "departureFlightNumber":  "BX5556",
+                          "arrivalSlotTime":  "20:00",
+                          "departureSlotTime":  "20:45",
+                          "minimumTurnaroundMinutes":  35,
+                          "randomArrivalDelayMaxMinutes":  3,
+                          "loadFactor":  0.84
+                      },
+                      {
+                          "rotationId":  "ROT-CB-029",
+                          "aircraftId":  "CBG029",
+                          "aircraftType":  "B738",
+                          "arrivalFlightNumber":  "LJ5557",
+                          "departureFlightNumber":  "LJ5558",
+                          "arrivalSlotTime":  "20:30",
+                          "departureSlotTime":  "21:15",
+                          "minimumTurnaroundMinutes":  35,
+                          "randomArrivalDelayMaxMinutes":  4,
+                          "loadFactor":  0.86
+                      },
+                      {
+                          "rotationId":  "ROT-CB-030",
+                          "aircraftId":  "CBG030",
+                          "aircraftType":  "A321",
+                          "arrivalFlightNumber":  "TW5559",
+                          "departureFlightNumber":  "TW5560",
+                          "arrivalSlotTime":  "21:00",
+                          "departureSlotTime":  "21:45",
+                          "minimumTurnaroundMinutes":  35,
+                          "randomArrivalDelayMaxMinutes":  0,
+                          "loadFactor":  0.68
+                      },
+                      {
+                          "rotationId":  "ROT-CB-031",
+                          "aircraftId":  "CBG031",
+                          "aircraftType":  "B738",
+                          "arrivalFlightNumber":  "KE5561",
+                          "departureFlightNumber":  "KE5562",
+                          "arrivalSlotTime":  "21:30",
+                          "departureSlotTime":  "22:15",
+                          "minimumTurnaroundMinutes":  35,
+                          "randomArrivalDelayMaxMinutes":  1,
+                          "loadFactor":  0.7
+                      },
+                      {
+                          "rotationId":  "ROT-CB-032",
+                          "aircraftId":  "CBG032",
+                          "aircraftType":  "A321",
+                          "arrivalFlightNumber":  "OZ5563",
+                          "departureFlightNumber":  "OZ5564",
+                          "arrivalSlotTime":  "08:50",
+                          "departureSlotTime":  "09:35",
+                          "minimumTurnaroundMinutes":  35,
+                          "randomArrivalDelayMaxMinutes":  2,
+                          "loadFactor":  0.72
+                      },
+                      {
+                          "rotationId":  "ROT-CB-033",
+                          "aircraftId":  "CBG033",
+                          "aircraftType":  "B738",
+                          "arrivalFlightNumber":  "BX5565",
+                          "departureFlightNumber":  "BX5566",
+                          "arrivalSlotTime":  "12:50",
+                          "departureSlotTime":  "13:35",
+                          "minimumTurnaroundMinutes":  35,
+                          "randomArrivalDelayMaxMinutes":  3,
+                          "loadFactor":  0.74
+                      },
+                      {
+                          "rotationId":  "ROT-CB-034",
+                          "aircraftId":  "CBG034",
+                          "aircraftType":  "A321",
+                          "arrivalFlightNumber":  "LJ5567",
+                          "departureFlightNumber":  "LJ5568",
+                          "arrivalSlotTime":  "17:50",
+                          "departureSlotTime":  "18:35",
+                          "minimumTurnaroundMinutes":  35,
+                          "randomArrivalDelayMaxMinutes":  4,
+                          "loadFactor":  0.76
+                      },
+                      {
+                          "rotationId":  "ROT-CB-035",
+                          "aircraftId":  "CBG035",
+                          "aircraftType":  "B738",
+                          "arrivalFlightNumber":  "TW5569",
+                          "departureFlightNumber":  "TW5570",
+                          "arrivalSlotTime":  "18:50",
+                          "departureSlotTime":  "19:35",
+                          "minimumTurnaroundMinutes":  35,
+                          "randomArrivalDelayMaxMinutes":  0,
+                          "loadFactor":  0.78
+                      }
+                  ],
+    "diversionRequests":  [
+                              {
+                                  "requestId":  "DIV-CB-101",
+                                  "requestTime":  "08:40",
+                                  "origin":  "CJU",
+                                  "aircraftType":  "B738",
+                                  "passengerCount":  165,
+                                  "fuelDeadline":  "09:20",
+                                  "arrivalFlightNumber":  "DV5901",
+                                  "aircraftId":  "HLDV11"
+                              },
+                              {
+                                  "requestId":  "DIV-CB-102",
+                                  "requestTime":  "11:35",
+                                  "origin":  "PUS",
+                                  "aircraftType":  "A321",
+                                  "passengerCount":  198,
+                                  "fuelDeadline":  "12:15",
+                                  "arrivalFlightNumber":  "DV5903",
+                                  "aircraftId":  "HLDV12"
+                              },
+                              {
+                                  "requestId":  "DIV-CB-103",
+                                  "requestTime":  "14:50",
+                                  "origin":  "ICN",
+                                  "aircraftType":  "B772",
+                                  "passengerCount":  322,
+                                  "fuelDeadline":  "15:30",
+                                  "arrivalFlightNumber":  "DV5905",
+                                  "aircraftId":  "HLDV13"
+                              },
+                              {
+                                  "requestId":  "DIV-CB-104",
+                                  "requestTime":  "19:20",
+                                  "origin":  "USN",
+                                  "aircraftType":  "B738",
+                                  "passengerCount":  142,
+                                  "fuelDeadline":  "19:55",
+                                  "arrivalFlightNumber":  "DV5907",
+                                  "aircraftId":  "HLDV14"
+                              }
+                          ]
+}
