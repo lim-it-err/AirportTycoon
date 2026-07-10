@@ -67,7 +67,8 @@ public static class ReplayScenarioLoader
                 request.PassengerCount,
                 ParseTime(request.FuelDeadline),
                 request.ArrivalFlightNumber,
-                request.AircraftId)));
+                request.AircraftId)),
+            ResolveCurfewTime(dto));
     }
 
     private static void ValidateDto(ScenarioDto dto, string scenarioPath, IReadOnlyDictionary<string, AircraftTypeDefinition> aircraftTypes)
@@ -93,9 +94,15 @@ public static class ReplayScenarioLoader
 
         var startTime = ParseTime(dto.StartTime);
         var endTime = ParseTime(dto.EndTime);
+        var curfewTime = ResolveCurfewTime(dto);
         if (endTime <= startTime)
         {
             throw new InvalidOperationException($"시나리오 검증 실패({scenarioPath}): endTime 이 startTime 보다 뒤여야 합니다.");
+        }
+
+        if (curfewTime.HasValue && curfewTime.Value < startTime)
+        {
+            throw new InvalidOperationException($"시나리오 검증 실패({scenarioPath}): curfewTime 이 startTime 보다 빠를 수 없습니다.");
         }
 
         var seenRotationIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -352,6 +359,18 @@ public static class ReplayScenarioLoader
         return TimeSpan.ParseExact(value, @"hh\:mm", null);
     }
 
+    private static TimeSpan? ResolveCurfewTime(ScenarioDto dto)
+    {
+        if (!string.IsNullOrWhiteSpace(dto.CurfewTime))
+        {
+            return ParseTime(dto.CurfewTime);
+        }
+
+        return dto.ScenarioId.StartsWith("gmp-", StringComparison.OrdinalIgnoreCase)
+            ? new TimeSpan(23, 0, 0)
+            : null;
+    }
+
     private sealed class ScenarioDto
     {
         public string ScenarioId { get; set; } = string.Empty;
@@ -361,6 +380,8 @@ public static class ReplayScenarioLoader
         public string StartTime { get; set; } = string.Empty;
 
         public string EndTime { get; set; } = string.Empty;
+
+        public string? CurfewTime { get; set; }
 
         public List<StandDto> Stands { get; set; } = new();
 

@@ -59,6 +59,8 @@ public sealed class GameSimulationSession : IDisposable
 
     public TimeSpan EndTime => _scenario.EndTime;
 
+    public TimeSpan? CurfewTime => _scenario.CurfewTime;
+
     public AirportScenario Scenario => _scenario;
 
     public SimulationSpeed CurrentSpeed { get; private set; }
@@ -92,7 +94,7 @@ public sealed class GameSimulationSession : IDisposable
                 flight.RotationId,
                 flight.SlotTime,
                 flight.DelayMinutes,
-                Math.Max(0, (int)(snapshot.EndTime - flight.SlotTime).TotalMinutes),
+                Math.Max(0, (int)((snapshot.CurfewTime ?? snapshot.EndTime) - flight.SlotTime).TotalMinutes),
                 CountDownstreamRotations(snapshot, flight)))
             .OrderBy(item => item.CurfewRemainingMinutes)
             .ThenByDescending(item => item.DownstreamFlightCount)

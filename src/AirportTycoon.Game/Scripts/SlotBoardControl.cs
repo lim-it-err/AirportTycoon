@@ -15,6 +15,7 @@ public partial class SlotBoardControl : Control
     private const float AbbreviatedLabelBlockWidth = 60.0f;
     private const float IconOnlyBlockWidth = 24.0f;
     private const float MinimumHitHeight = 28.0f;
+    private const float MinimumViewportWidth = 320.0f;
     private static readonly float[] MinuteWidths = { 8.7f, 4.35f, 2.175f };
 
     private BoardSnapshot? _snapshot;
@@ -77,8 +78,8 @@ public partial class SlotBoardControl : Control
             return 0;
         }
 
-        var target = GetSlotX(time) - LeftLabelWidth - ((viewportWidth - LeftLabelWidth) * 0.35f);
-        return (int)Math.Max(0.0f, target);
+        var target = GetContentSlotX(time) - LeftLabelWidth - ((viewportWidth - LeftLabelWidth) * 0.35f);
+        return ClampScrollX(target, viewportWidth);
     }
 
     public int GetScrollXForCenterTime(TimeSpan time, float viewportWidth)
@@ -88,8 +89,8 @@ public partial class SlotBoardControl : Control
             return 0;
         }
 
-        var target = GetSlotX(time) - LeftLabelWidth - ((viewportWidth - LeftLabelWidth) * 0.5f);
-        return (int)Math.Max(0.0f, target);
+        var target = GetContentSlotX(time) - LeftLabelWidth - ((viewportWidth - LeftLabelWidth) * 0.5f);
+        return ClampScrollX(target, viewportWidth);
     }
 
     public TimeSpan GetViewportCenterTime(int scrollX, float viewportWidth)
@@ -108,13 +109,20 @@ public partial class SlotBoardControl : Control
                 : center;
     }
 
+    public float GetMaxHorizontalViewportOffset(float viewportWidth)
+    {
+        return Math.Max(0.0f, GetScrollableContentWidth() - Math.Max(LeftLabelWidth, viewportWidth));
+    }
+
     public BoardZoomLevel Zoom => _zoom;
 
     public override void _Ready()
     {
         MouseFilter = MouseFilterEnum.Pass;
+        CustomMinimumSize = new Vector2(MinimumViewportWidth, 240.0f);
         // 세로는 ScrollContainer 뷰포트를 항상 가득 채운다 — 컨트롤 rect가 렌더 내용보다
         // 작아지면 rect 밖 행(G5 이하)이 _GuiInput을 못 받는다 (TKT-052 실기기 로그로 확정).
+        SizeFlagsHorizontal = SizeFlags.ExpandFill;
         SizeFlagsVertical = SizeFlags.ExpandFill;
     }
 
@@ -132,7 +140,7 @@ public partial class SlotBoardControl : Control
 
     public void SetHorizontalViewportOffset(float horizontalViewportOffset)
     {
-        var clamped = Math.Max(0.0f, horizontalViewportOffset);
+        var clamped = Math.Min(GetMaxHorizontalViewportOffset(Size.X), Math.Max(0.0f, horizontalViewportOffset));
         if (Math.Abs(_horizontalViewportOffset - clamped) < 0.01f)
         {
             return;
@@ -302,6 +310,7 @@ public partial class SlotBoardControl : Control
             DrawRunwayRow();
             DrawWaitingTray();
             DrawStandRows();
+            DrawCurfewWall();
             DrawSlotPreviewSlots();
             DrawStandPreviewRows();
             DrawPastDim();
@@ -531,6 +540,32 @@ public partial class SlotBoardControl : Control
         }
 
         DrawLine(new Vector2(LeftLabelWidth, HeaderHeight), new Vector2(Size.X - 12.0f, HeaderHeight), new Color("#24314A"), 1.0f);
+    }
+
+    private void DrawCurfewWall()
+    {
+        if (_snapshot?.CurfewTime is not { } curfewTime ||
+            curfewTime < _snapshot.StartTime ||
+            curfewTime > _snapshot.EndTime)
+        {
+            return;
+        }
+
+        var x = GetSlotX(curfewTime);
+        var contentRight = Size.X - 12.0f;
+        if (x < contentRight)
+        {
+            var shadeLeft = Math.Max(LeftLabelWidth, x);
+            DrawRect(
+                new Rect2(shadeLeft, HeaderHeight, Math.Max(0.0f, contentRight - shadeLeft), Size.Y - HeaderHeight - 16.0f),
+                new Color(0.5f, 0.09f, 0.09f, 0.20f));
+        }
+
+        if (x >= LeftLabelWidth && x <= contentRight)
+        {
+            DrawLine(new Vector2(x, HeaderHeight - 18.0f), new Vector2(x, Size.Y - 16.0f), new Color("#F09090"), 2.4f);
+            DrawString(ThemeDB.FallbackFont, new Vector2(x + 6.0f, HeaderHeight - 15.0f), "커퓨", HorizontalAlignment.Left, 64.0f, 11, new Color("#F09090"));
+        }
     }
 
     private void DrawRunwayRow()
@@ -1297,6 +1332,11 @@ public partial class SlotBoardControl : Control
 
     private float GetSlotX(TimeSpan slotTime)
     {
+        return GetContentSlotX(slotTime) - _horizontalViewportOffset;
+    }
+
+    private float GetContentSlotX(TimeSpan slotTime)
+    {
         var minutes = (float)(slotTime - _snapshot!.StartTime).TotalMinutes;
         return LeftLabelWidth + minutes * GetMinuteWidth();
     }
@@ -1313,7 +1353,7 @@ public partial class SlotBoardControl : Control
             return null;
         }
 
-        var minutes = Math.Max(0.0, (position.X - LeftLabelWidth) / GetMinuteWidth());
+        var minutes = Math.Max(0.0, (position.X + _horizontalViewportOffset - LeftLabelWidth) / GetMinuteWidth());
         var snapped = Math.Round(minutes / 5.0) * 5.0;
         var slot = _snapshot.StartTime + TimeSpan.FromMinutes(snapped);
         if (slot < _snapshot.StartTime || slot > _snapshot.EndTime)
@@ -1649,14 +1689,13 @@ public partial class SlotBoardControl : Control
     {
         if (_snapshot is null)
         {
-            CustomMinimumSize = new Vector2(640, 240);
+            CustomMinimumSize = new Vector2(MinimumViewportWidth, 240);
             return;
         }
 
-        var totalMinutes = (float)(_snapshot.EndTime - _snapshot.StartTime).TotalMinutes;
         var minimumLayout = BoardLayout.CreateMinimum(_snapshot.Stands.Count);
         CustomMinimumSize = new Vector2(
-            LeftLabelWidth + totalMinutes * GetMinuteWidth() + 48.0f,
+            MinimumViewportWidth,
             minimumLayout.ContentHeight);
     }
 
@@ -1683,12 +1722,28 @@ public partial class SlotBoardControl : Control
 
     private float GetStickyLabelLeft()
     {
-        return _horizontalViewportOffset;
+        return 0.0f;
     }
 
     private float GetStickyLabelRight()
     {
-        return _horizontalViewportOffset + LeftLabelWidth;
+        return LeftLabelWidth;
+    }
+
+    private float GetScrollableContentWidth()
+    {
+        if (_snapshot is null)
+        {
+            return MinimumViewportWidth;
+        }
+
+        var totalMinutes = (float)(_snapshot.EndTime - _snapshot.StartTime).TotalMinutes;
+        return LeftLabelWidth + totalMinutes * GetMinuteWidth() + 48.0f;
+    }
+
+    private int ClampScrollX(float target, float viewportWidth)
+    {
+        return (int)Math.Clamp(target, 0.0f, GetMaxHorizontalViewportOffset(viewportWidth));
     }
 
     private sealed record ChainPoint(TimeSpan Time, Vector2 Position);

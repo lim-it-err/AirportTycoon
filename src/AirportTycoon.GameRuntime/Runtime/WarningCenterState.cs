@@ -37,6 +37,20 @@ public sealed class WarningCenterState
 
     private static WarningCenterEntry? TryCreateEntry(SimEventRecord record)
     {
+        if (string.Equals(record.Type, "CurfewViolation", StringComparison.OrdinalIgnoreCase))
+        {
+            var flight = Field(record, "flight") ?? Field(record, "departureFlight") ?? "미상";
+            var curfewTime = Field(record, "curfewTime") ?? "--:--";
+            var actualDeparture = Field(record, "actualDeparture") ?? "--:--";
+            return new WarningCenterEntry(
+                $"curfew:{flight}",
+                $"{flight} 커퓨 초과",
+                $"{curfewTime} 커퓨 이후 {actualDeparture} 출발",
+                flight,
+                record.Time,
+                record.Sequence);
+        }
+
         if (!string.Equals(Field(record, "level"), "WARN", StringComparison.OrdinalIgnoreCase))
         {
             return null;

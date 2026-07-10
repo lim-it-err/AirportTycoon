@@ -12,6 +12,7 @@ public sealed partial class M0Simulation
     private const int DiversionAcceptanceReputationDelta = 3;
     private const int DiversionRejectionReputationDelta = -2;
     private const int FuelEmergencyReputationDelta = -12;
+    private const int CurfewViolationReputationDelta = -10;
     private static readonly TimeSpan StandPlanBuffer = TimeSpan.FromMinutes(5);
     private readonly ISimClock _clock;
     private readonly IRng _rng;
@@ -598,6 +599,11 @@ public sealed partial class M0Simulation
 
     private void AssignSlotOrThrow(string flightNumber, TimeSpan slotTime, RunwayOperationType operationType)
     {
+        if (operationType == RunwayOperationType.Departure && IsAfterCurfew(slotTime))
+        {
+            throw new InvalidOperationException(BuildCurfewRejectionReason());
+        }
+
         if (!_slotTable.TryAssign(flightNumber, slotTime, operationType, _scenario.StartTime, out var rejectionReason))
         {
             throw new InvalidOperationException(rejectionReason);
@@ -983,6 +989,7 @@ public sealed partial class M0Simulation
                     if (_clock.CurrentTime >= departureSlot.Value)
                     {
                         var departureDelayMinutes = CalculateDepartureDelayMinutes(GetOperationalReadyForDepartureTime(state), departureSlot);
+                        TryEmitCurfewViolation(state, departureSlot.Value);
                         EnterPassengerPhase(state, PassengerPhase.Departed);
                         EmitSatisfactionChanged(state);
                         state.Phase = FlightPhase.Departed;
@@ -1460,7 +1467,12 @@ public sealed partial class M0Simulation
 
         if (newSlotTime > _scenario.EndTime)
         {
-            return new ReassignmentEvaluation(false, "커퓨 또는 시나리오 종료 시각 이후 슬롯입니다.", affectedFlights);
+            return new ReassignmentEvaluation(false, "시나리오 종료 시각 이후 슬롯입니다.", affectedFlights);
+        }
+
+        if (!IsArrivalFlight(state, flightNumber) && IsAfterCurfew(newSlotTime))
+        {
+            return new ReassignmentEvaluation(false, BuildCurfewRejectionReason(), affectedFlights);
         }
 
         if (!_slotTable.CanReassign(flightNumber, newSlotTime, out var rejectionReason))
@@ -1530,7 +1542,12 @@ public sealed partial class M0Simulation
 
         if (newArrivalSlot > _scenario.EndTime || newDepartureSlot > _scenario.EndTime)
         {
-            return new ReassignmentEvaluation(false, "커퓨 또는 시나리오 종료 시각 이후 슬롯입니다.", affectedFlights);
+            return new ReassignmentEvaluation(false, "시나리오 종료 시각 이후 슬롯입니다.", affectedFlights);
+        }
+
+        if (IsAfterCurfew(newDepartureSlot))
+        {
+            return new ReassignmentEvaluation(false, BuildCurfewRejectionReason(), affectedFlights);
         }
 
         var arrivalLowerBound = GetArrivalReassignLowerBound(state);
@@ -1579,6 +1596,7 @@ public sealed partial class M0Simulation
         var previewArrivalDelay = Math.Max(0, (int)Math.Ceiling((previewArrivalSlot + TimeSpan.FromMinutes(state.CurrentArrivalDelayMinutes) - state.Plan.ArrivalSlotTime).TotalMinutes));
         var previewReady = previewArrivalSlot + TimeSpan.FromMinutes(state.CurrentArrivalDelayMinutes + state.Plan.MinimumTurnaroundMinutes + projectedPenaltyMinutes);
         var previewDepartureDelay = CalculateDepartureDelayMinutes(previewReady, previewDepartureSlot);
+        var previewDepartureActual = previewDepartureSlot.HasValue ? Max(previewDepartureSlot.Value, previewReady) : previewReady;
 
         return new[]
         {
@@ -1591,7 +1609,8 @@ public sealed partial class M0Simulation
             new ReassignAffectedFlight(
                 state.Plan.DepartureFlightNumber,
                 previewDepartureDelay - currentDepartureDelay,
-                previewDepartureDelay),
+                previewDepartureDelay,
+                IsAfterCurfew(previewDepartureActual)),
         };
     }
 
@@ -1605,6 +1624,7 @@ public sealed partial class M0Simulation
         var previewArrivalDelay = Math.Max(0, (int)Math.Ceiling((previewArrivalSlot + TimeSpan.FromMinutes(state.CurrentArrivalDelayMinutes) - state.Plan.ArrivalSlotTime).TotalMinutes));
         var previewReady = previewArrivalSlot + TimeSpan.FromMinutes(state.CurrentArrivalDelayMinutes + state.Plan.MinimumTurnaroundMinutes + GetProjectedTurnaroundPenaltyMinutes(state));
         var previewDepartureDelay = CalculateDepartureDelayMinutes(previewReady, previewDepartureSlot);
+        var previewDepartureActual = previewDepartureSlot.HasValue ? Max(previewDepartureSlot.Value, previewReady) : previewReady;
 
         return new[]
         {
@@ -1617,7 +1637,8 @@ public sealed partial class M0Simulation
             new ReassignAffectedFlight(
                 state.Plan.DepartureFlightNumber,
                 deltaMinutes + previewDepartureDelay - currentDepartureDelay,
-                previewDepartureDelay),
+                previewDepartureDelay,
+                IsAfterCurfew(previewDepartureActual)),
         };
     }
 
@@ -1688,7 +1709,8 @@ public sealed partial class M0Simulation
 
     private bool TryFindNextRecoverySlot(TimeSpan earliestSlot, ISet<string> queueFlights, ISet<TimeSpan> reservedSlots, out TimeSpan assignedSlot)
     {
-        for (var slot = earliestSlot; slot <= _scenario.EndTime; slot += TimeSpan.FromMinutes(5))
+        var latestSlot = _scenario.CurfewTime ?? _scenario.EndTime;
+        for (var slot = earliestSlot; slot <= latestSlot; slot += TimeSpan.FromMinutes(5))
         {
             if (reservedSlots.Contains(slot) || IsRunwayClosedAt(slot))
             {
@@ -1707,6 +1729,48 @@ public sealed partial class M0Simulation
 
         assignedSlot = TimeSpan.Zero;
         return false;
+    }
+
+    private bool IsDepartureFlightNumber(string flightNumber)
+    {
+        return _rotationStates.Any(state =>
+            string.Equals(state.Plan.DepartureFlightNumber, flightNumber, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private bool IsAfterCurfew(TimeSpan time)
+    {
+        return _scenario.CurfewTime.HasValue && time > _scenario.CurfewTime.Value;
+    }
+
+    private string BuildCurfewRejectionReason()
+    {
+        return _scenario.CurfewTime.HasValue
+            ? $"커퓨 초과: 출발 슬롯은 {_scenario.CurfewTime.Value:hh\\:mm} 이후로 배정할 수 없습니다."
+            : "커퓨 초과";
+    }
+
+    private void TryEmitCurfewViolation(FlightRotationState state, TimeSpan departureSlot)
+    {
+        if (state.CurfewViolationEmitted || !IsAfterCurfew(_clock.CurrentTime))
+        {
+            return;
+        }
+
+        state.CurfewViolationEmitted = true;
+        var curfewTime = _scenario.CurfewTime!.Value;
+        EmitEvent("CurfewViolation", new[]
+        {
+            SimEventField.FromString("level", "ERROR"),
+            SimEventField.FromString("flight", state.Plan.DepartureFlightNumber),
+            SimEventField.FromString("arrivalFlight", state.Plan.ArrivalFlightNumber),
+            SimEventField.FromString("aircraft", state.Plan.AircraftId),
+            SimEventField.FromString("slot", departureSlot.ToString(@"hh\:mm")),
+            SimEventField.FromString("curfewTime", curfewTime.ToString(@"hh\:mm")),
+            SimEventField.FromString("actualDeparture", _clock.CurrentTime.ToString(@"hh\:mm")),
+            SimEventField.FromNumber("exceededMinutes", Math.Max(1, (int)Math.Ceiling((_clock.CurrentTime - curfewTime).TotalMinutes))),
+            SimEventField.FromNumber("reputationDelta", CurfewViolationReputationDelta),
+            SimEventField.FromString("reason", "커퓨 초과"),
+        });
     }
 
     private static IReadOnlyList<string> NormalizeFlightOrder(IEnumerable<string> flightNumbers)
@@ -1839,7 +1903,13 @@ public sealed partial class M0Simulation
     {
         if (slotTime > _scenario.EndTime)
         {
-            rejectionReason = "커퓨 또는 시나리오 종료 시각 이후 슬롯입니다.";
+            rejectionReason = "시나리오 종료 시각 이후 슬롯입니다.";
+            return false;
+        }
+
+        if (IsDepartureFlightNumber(flightNumber) && IsAfterCurfew(slotTime))
+        {
+            rejectionReason = BuildCurfewRejectionReason();
             return false;
         }
 
@@ -1895,7 +1965,7 @@ public sealed partial class M0Simulation
                     item.Key,
                     delta,
                     item.Value.PredictedDelayMinutes,
-                    item.Value.ActualTime > _scenario.EndTime,
+                    IsDepartureFlightNumber(item.Key) && IsAfterCurfew(item.Value.ActualTime),
                     primaryFlights.Contains(item.Key) ? 0 : 1,
                     holdingDelay,
                     isArrival ? state.Plan.HoldingBudgetMinutes : 0);

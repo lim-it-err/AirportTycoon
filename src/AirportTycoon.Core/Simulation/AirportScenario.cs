@@ -14,7 +14,8 @@ public sealed class AirportScenario
         IEnumerable<RunwayCapacityProfile>? runwayCapacityProfiles = null,
         IEnumerable<RunwayClosureWindow>? runwayClosures = null,
         IEnumerable<GroundStopWindow>? groundStops = null,
-        IEnumerable<DiversionRequestDefinition>? diversionRequests = null)
+        IEnumerable<DiversionRequestDefinition>? diversionRequests = null,
+        TimeSpan? curfewTime = null)
     {
         if (string.IsNullOrWhiteSpace(scenarioId))
         {
@@ -31,10 +32,16 @@ public sealed class AirportScenario
             throw new ArgumentException("시뮬레이션 종료 시각은 시작 시각보다 뒤여야 합니다.", nameof(endTime));
         }
 
+        if (curfewTime.HasValue && curfewTime.Value < startTime)
+        {
+            throw new ArgumentException("커퓨 시각은 시뮬레이션 시작 시각보다 빠를 수 없습니다.", nameof(curfewTime));
+        }
+
         ScenarioId = scenarioId;
         RunwayId = runwayId;
         StartTime = startTime;
         EndTime = endTime;
+        CurfewTime = curfewTime ?? (scenarioId.StartsWith("cju-", StringComparison.OrdinalIgnoreCase) ? null : endTime);
         Rotations = (rotations ?? throw new ArgumentNullException(nameof(rotations))).ToArray();
         Stands = (stands ?? Array.Empty<StandDefinition>()).ToArray();
         AircraftTypes = (aircraftTypes ?? Array.Empty<AircraftTypeDefinition>()).ToArray();
@@ -52,6 +59,8 @@ public sealed class AirportScenario
     public TimeSpan StartTime { get; }
 
     public TimeSpan EndTime { get; }
+
+    public TimeSpan? CurfewTime { get; }
 
     public IReadOnlyList<FlightRotationPlan> Rotations { get; }
 

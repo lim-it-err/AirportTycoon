@@ -41,7 +41,8 @@ public sealed partial class M0Simulation
                 stands,
                 standAllocations.OrderBy(allocation => allocation.StandId, StringComparer.OrdinalIgnoreCase).ThenBy(allocation => allocation.OccupiedFromTime),
                 waitingFlights,
-                BuildBusFleetSnapshot());
+                BuildBusFleetSnapshot(),
+                _simulation._scenario.CurfewTime);
         }
 
         private void AddWaitingFlight(List<BoardWaitingFlightSnapshot> waitingFlights, FlightRotationState state)

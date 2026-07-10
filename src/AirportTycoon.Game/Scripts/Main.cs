@@ -140,8 +140,7 @@ public partial class Main : Control
     private readonly Dictionary<Control, double> _disclosureAnimationsUntil = new();
     private float _detailColumnWidth = DetailColumnDefaultWidth;
     private bool _detailColumnCollapsed;
-    private bool _detailColumnSizingInitialized;
-    private bool _skipNextDetailWidthCapture;
+    private int _boardHorizontalOffset;
     private bool _recoveryQueueExpanded;
     private bool _recoveryQueueActive;
     private int _recoveryQueueItemCount;
@@ -280,6 +279,7 @@ public partial class Main : Control
         _recoveryQueuePanel.ConfirmRequested += ConfirmRecoveryQueue;
         _recoveryQueuePanel.FlightSelected += SelectFlight;
         _scenarioSelect.ItemSelected += OnScenarioSelected;
+        _contentSplit.Connect(SplitContainer.SignalName.Dragged, Callable.From<long>(OnContentSplitDragged));
 
         _metricsLabel.Text = "OTP --   만족 --   평판 대기";
         _fleetStatusLabel.Text = "🚌 함대 없음";
@@ -737,6 +737,7 @@ public partial class Main : Control
         {
             CustomMinimumSize = new Vector2(132, 28),
             FocusMode = FocusModeEnum.None,
+            ClipText = true,
             TooltipText = "시나리오 선택",
         };
 
@@ -1005,11 +1006,6 @@ public partial class Main : Control
 
     private void SetDetailColumnCollapsed(bool collapsed)
     {
-        if (_detailColumnCollapsed && !collapsed)
-        {
-            _skipNextDetailWidthCapture = true;
-        }
-
         _detailColumnCollapsed = collapsed;
         RefreshDetailColumnChrome();
         RefreshLayoutSizing();
@@ -1223,13 +1219,12 @@ public partial class Main : Control
 
     private void SetBoardZoom(BoardZoomLevel zoom)
     {
-        var centerTime = _slotBoard.GetViewportCenterTime(_boardScroll.ScrollHorizontal, _boardScroll.Size.X);
+        var centerTime = _slotBoard.GetViewportCenterTime(_boardHorizontalOffset, _boardScroll.Size.X);
         _slotBoard.SetZoom(zoom);
+        RefreshBoardScrollRange();
 
         var targetScroll = _slotBoard.GetScrollXForCenterTime(centerTime, _boardScroll.Size.X);
-        _boardScroll.ScrollHorizontal = targetScroll;
-        _boardScroll.GetHScrollBar().Value = targetScroll;
-        OnBoardScrollChanged(targetScroll);
+        SetBoardHorizontalOffset(targetScroll);
         RefreshBoardZoomButtons();
     }
 
@@ -1245,24 +1240,8 @@ public partial class Main : Control
         _viewStack.ClipContents = true;
         _boardScroll.CustomMinimumSize = Vector2.Zero;
         _boardScroll.ClipContents = true;
+        RefreshBoardScrollRange();
         var availableWidth = _contentSplit.Size.X;
-        if (!_detailColumnSizingInitialized && availableWidth > DetailColumnDefaultWidth)
-        {
-            _detailColumnSizingInitialized = true;
-        }
-        else if (_skipNextDetailWidthCapture)
-        {
-            _skipNextDetailWidthCapture = false;
-        }
-        else if (!_detailColumnCollapsed && availableWidth > DetailColumnMinWidth)
-        {
-            var currentRightWidth = availableWidth - _contentSplit.SplitOffset;
-            if (currentRightWidth > 0)
-            {
-                _detailColumnWidth = Math.Clamp(currentRightWidth, DetailColumnMinWidth, DetailColumnMaxWidth);
-            }
-        }
-
         var targetWidth = _detailColumnCollapsed ? DetailColumnCollapsedWidth : _detailColumnWidth;
         _detailPanel.CustomMinimumSize = new Vector2(_detailColumnCollapsed ? DetailColumnCollapsedWidth : DetailColumnMinWidth, 0);
         _contentSplit.AddThemeConstantOverride("separation", 10);
@@ -1578,6 +1557,7 @@ public partial class Main : Control
 
             _slotBoard.SetContractRotationIds(BuildActiveContractRotationIds());
             _slotBoard.SetBoardState(_boardSnapshot, _selectedFlightNumber, _dragFlightNumber, _dragSlotTime, _dragStandId, _dragRejectionReason, _slotPreviews, _standPreviews);
+            RefreshBoardScrollRange();
             _towerView.SetTowerState(_towerLayout, _towerTracker?.BuildViewState(), _boardSnapshot, _selectedFlightNumber);
             var recoveryQueue = _session.BuildRecoveryQueue();
             _recoveryQueuePanel.SetQueue(recoveryQueue);
@@ -2204,8 +2184,7 @@ public partial class Main : Control
         _selectedFlightNumber = target.FlightNumber;
         SetView(ActiveView.Board);
         var targetScroll = _slotBoard.GetRecommendedScrollX(target.SlotTime, _boardScroll.Size.X);
-        _boardScroll.ScrollHorizontal = targetScroll;
-        _boardScroll.GetHScrollBar().Value = targetScroll;
+        SetBoardHorizontalOffset(targetScroll);
         RefreshViewsAndDetails();
     }
 
@@ -2224,9 +2203,12 @@ public partial class Main : Control
         _clockLabel.Text = _session.CurrentTime.ToString(@"hh\:mm");
         _clockLabel.Modulate = _session.IsPaused ? new Color(0.65f, 0.73f, 0.79f) : Colors.White;
 
-        var remaining = _session.EndTime - _session.CurrentTime;
+        var curfewTime = _session.CurfewTime ?? _session.EndTime;
+        var remaining = curfewTime - _session.CurrentTime;
         var warningCounter = _warningEventCount > 0 ? $"   ⚠ {_warningEventCount}" : string.Empty;
-        _curfewLabel.Text = $"커퓨 - {FormatRemaining(remaining)}{warningCounter}";
+        var expectedMissCount = CountExpectedCurfewMisses(curfewTime);
+        var expectedMissText = expectedMissCount > 0 ? $"   못 뜸 {expectedMissCount}" : string.Empty;
+        _curfewLabel.Text = $"커퓨 - {FormatRemaining(remaining)}{expectedMissText}{warningCounter}";
         _curfewLabel.Modulate = remaining <= TimeSpan.FromMinutes(20)
             ? new Color("#F09090")
             : remaining <= TimeSpan.FromMinutes(60)
@@ -2240,6 +2222,20 @@ public partial class Main : Control
         _metricsLabel.Text = BuildMetricsText();
         _fleetStatusLabel.Text = BuildFleetStatusText();
         RefreshDiagnosticsOverlay();
+    }
+
+    private int CountExpectedCurfewMisses(TimeSpan curfewTime)
+    {
+        if (_boardSnapshot is null)
+        {
+            return 0;
+        }
+
+        return _boardSnapshot.Flights.Count(flight =>
+            flight.OperationType == RunwayOperationType.Departure &&
+            flight.Phase != FlightPhase.Departed &&
+            flight.Phase != FlightPhase.Diverted &&
+            flight.SlotTime + TimeSpan.FromMinutes(Math.Max(0, flight.DelayMinutes)) > curfewTime);
     }
 
     private void HandleWarningCounterInput(InputEvent @event)
@@ -2513,7 +2509,7 @@ public partial class Main : Control
             throw new InvalidOperationException("다음 날 검증 중 하루 종료까지 진행하지 못했습니다.");
         }
 
-        OnBoardScrollChanged(_boardScroll.ScrollHorizontal);
+        SetBoardHorizontalOffset(_boardHorizontalOffset);
         RefreshViewsAndDetails();
         RefreshHud();
     }
@@ -2750,8 +2746,7 @@ public partial class Main : Control
                 var targetScroll = _dragSlotTime.HasValue
                     ? _slotBoard.GetScrollXForCenterTime(_dragSlotTime.Value, _boardScroll.Size.X)
                     : _slotBoard.GetRecommendedScrollX(_boardSnapshot.CurrentTime, _boardScroll.Size.X);
-                _boardScroll.ScrollHorizontal = targetScroll;
-                _boardScroll.GetHScrollBar().Value = targetScroll;
+                SetBoardHorizontalOffset(targetScroll);
                 await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             }
 
@@ -2934,6 +2929,19 @@ public partial class Main : Control
                 flight);
         }
 
+        if (string.Equals(record.Type, "CurfewViolation", StringComparison.OrdinalIgnoreCase))
+        {
+            var curfewTime = GetField(record, "curfewTime") ?? "--:--";
+            var actualDeparture = GetField(record, "actualDeparture") ?? "--:--";
+            var exceededMinutes = GetField(record, "exceededMinutes");
+            return new ToastContent(
+                $"{icon} {flight} 커퓨 초과 이륙",
+                exceededMinutes is null
+                    ? $"{curfewTime} 커퓨 이후 {actualDeparture}에 출발했습니다 — 정산에서 평판/수익 페널티가 적용됩니다"
+                    : $"{curfewTime} 커퓨를 {exceededMinutes}분 초과해 {actualDeparture} 출발 — 정산에서 평판/수익 페널티가 적용됩니다",
+                flight);
+        }
+
         if (string.Equals(record.Type, "SlotAssignmentRejected", StringComparison.OrdinalIgnoreCase))
         {
             return new ToastContent(
@@ -3009,16 +3017,67 @@ public partial class Main : Control
 
     private void OnBoardScrollChanged(double value)
     {
-        _slotBoard.SetHorizontalViewportOffset((float)value);
+        SetBoardHorizontalOffset((int)Math.Round(value));
+    }
+
+    private void OnContentSplitDragged(long offset)
+    {
+        if (_detailPanel is null || _detailColumnCollapsed)
+        {
+            return;
+        }
+
+        var actualWidth = _detailPanel.Size.X;
+        if (actualWidth <= 0.0f && _contentSplit is not null)
+        {
+            actualWidth = Math.Max(0.0f, _contentSplit.Size.X - offset);
+        }
+
+        _detailColumnWidth = Math.Clamp(actualWidth, DetailColumnMinWidth, DetailColumnMaxWidth);
+        RefreshDetailColumnChrome();
     }
 
     private void PanBoardHorizontally(float deltaX)
     {
+        SetBoardHorizontalOffset(_boardHorizontalOffset + (int)Math.Round(deltaX));
+    }
+
+    private void RefreshBoardScrollRange()
+    {
+        if (_boardScroll is null || _slotBoard is null)
+        {
+            return;
+        }
+
+        var viewportWidth = Math.Max(1.0f, _boardScroll.Size.X);
+        var maxOffset = _slotBoard.GetMaxHorizontalViewportOffset(viewportWidth);
         var scrollBar = _boardScroll.GetHScrollBar();
-        var target = Math.Clamp(_boardScroll.ScrollHorizontal + (int)Math.Round(deltaX), 0, (int)scrollBar.MaxValue);
-        _boardScroll.ScrollHorizontal = target;
-        scrollBar.Value = target;
-        OnBoardScrollChanged(target);
+        scrollBar.MinValue = 0.0d;
+        scrollBar.Page = viewportWidth;
+        scrollBar.MaxValue = maxOffset + viewportWidth;
+        SetBoardHorizontalOffset(_boardHorizontalOffset);
+    }
+
+    private void SetBoardHorizontalOffset(int value)
+    {
+        if (_boardScroll is null || _slotBoard is null)
+        {
+            _boardHorizontalOffset = Math.Max(0, value);
+            return;
+        }
+
+        var maxOffset = (int)Math.Round(_slotBoard.GetMaxHorizontalViewportOffset(Math.Max(1.0f, _boardScroll.Size.X)));
+        var target = Math.Clamp(value, 0, maxOffset);
+        if (_boardHorizontalOffset == target && Math.Abs(_boardScroll.GetHScrollBar().Value - target) < 0.01d)
+        {
+            _slotBoard.SetHorizontalViewportOffset(target);
+            return;
+        }
+
+        _boardHorizontalOffset = target;
+        _boardScroll.ScrollHorizontal = 0;
+        _boardScroll.GetHScrollBar().SetValueNoSignal(target);
+        _slotBoard.SetHorizontalViewportOffset(target);
     }
 
     private void RefreshBoardZoomButtons()

@@ -212,7 +212,7 @@ horizontal_scroll_mode = 1
 vertical_scroll_mode = 0
 
 [node name="SlotBoard" type="Control" parent="HudMargin/HudVBox/ContentPanel/ContentMargin/ContentSplit/ViewStack/BoardScroll"]
-custom_minimum_size = Vector2(1200, 170)
+custom_minimum_size = Vector2(320, 170)
 layout_mode = 2
 size_flags_vertical = 3
 script = ExtResource("2_xs0f5")

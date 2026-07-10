@@ -1,3 +1,5 @@
+using AirportTycoon.Core.Simulation;
+
 namespace AirportTycoon.Game.Runtime;
 
 public static class CampaignShellCatalog
@@ -83,6 +85,34 @@ public static class CampaignShellCatalog
             peakSummary,
             specialForecast,
             card.ScenarioFileName);
+    }
+
+    public static IEnumerable<string> BuildSpecialForecasts(AirportScenario scenario)
+    {
+        var forecasts = new List<(TimeSpan StartTime, string Text)>();
+        forecasts.AddRange(scenario.RunwayClosures.Select(item => (
+            item.StartTime,
+            $"{item.StartTime:hh\\:mm}-{item.EndTime:hh\\:mm} 활주로 폐쇄 위험 ({item.Reason})")));
+        forecasts.AddRange(scenario.RunwayCapacityProfiles.Select(item => (
+            item.StartTime,
+            $"{item.StartTime:hh\\:mm}-{item.EndTime:hh\\:mm} 활주로 용량 {item.CapacityPerHour}/h ({item.Reason})")));
+        forecasts.AddRange(scenario.GroundStops.Select(item => (
+            item.StartTime,
+            $"{item.StartTime:hh\\:mm}-{item.EndTime:hh\\:mm} {item.Origin} 그라운드 스톱 +{item.DelayMinutes}분 ({item.Reason})")));
+        forecasts.AddRange(scenario.Rotations
+            .Where(item => item.LateInboundTriggerTime.HasValue && item.LateInboundDelayMinutes > 0)
+            .Select(item => (
+                item.LateInboundTriggerTime!.Value,
+                $"{item.LateInboundTriggerTime.Value:hh\\:mm} {item.ArrivalFlightNumber} 지연 예고 +{item.LateInboundDelayMinutes}분 ({item.LateInboundReason})")));
+        forecasts.AddRange(scenario.DiversionRequests.Select(item => (
+            item.RequestTime,
+            $"{item.RequestTime:hh\\:mm} {item.Origin} 다이버전 요청 예상 {item.ArrivalFlightNumber} ({item.AircraftTypeId})")));
+
+        return forecasts
+            .OrderBy(item => item.StartTime)
+            .Select(item => item.Text)
+            .Take(1)
+            .ToArray();
     }
 
     private static string FormatPeakSummary(IEnumerable<CampaignPeakWindow> peakWindows)

@@ -131,7 +131,7 @@ public partial class Main
         SelectScenarioPathInSelector(options.ScenarioPath);
         ShowGameplayShell(true);
         ConsumeRecords(_session.DrainNewRecords());
-        OnBoardScrollChanged(_boardScroll.ScrollHorizontal);
+        SetBoardHorizontalOffset(_boardHorizontalOffset);
         RefreshViewsAndDetails();
         RefreshHud();
         SetView(!string.IsNullOrWhiteSpace(_captureTowerPath) && _towerLayout is not null ? ActiveView.Tower : ActiveView.Board);
@@ -486,7 +486,7 @@ public partial class Main
     {
         var scenario = ReplayScenarioLoader.Load(scenarioPath);
         var peaks = BuildPeakWindows(scenario);
-        var forecasts = BuildSpecialForecasts(scenario);
+        var forecasts = CampaignShellCatalog.BuildSpecialForecasts(scenario);
         return CampaignShellCatalog.BuildDayBriefing(
             airportId,
             _campaignDayNumber,
@@ -521,26 +521,6 @@ public partial class Main
             var hour = TimeSpan.FromHours(Math.Floor(time.TotalHours));
             countsByHour[hour] = countsByHour.GetValueOrDefault(hour) + 1;
         }
-    }
-
-    private static IEnumerable<string> BuildSpecialForecasts(AirportScenario scenario)
-    {
-        var forecasts = new List<(TimeSpan StartTime, string Text)>();
-        forecasts.AddRange(scenario.RunwayClosures.Select(item => (
-            item.StartTime,
-            $"{item.StartTime:hh\\:mm}-{item.EndTime:hh\\:mm} 활주로 폐쇄 위험 ({item.Reason})")));
-        forecasts.AddRange(scenario.RunwayCapacityProfiles.Select(item => (
-            item.StartTime,
-            $"{item.StartTime:hh\\:mm}-{item.EndTime:hh\\:mm} 활주로 용량 {item.CapacityPerHour}/h ({item.Reason})")));
-        forecasts.AddRange(scenario.GroundStops.Select(item => (
-            item.StartTime,
-            $"{item.StartTime:hh\\:mm}-{item.EndTime:hh\\:mm} {item.Origin} 그라운드 스톱 +{item.DelayMinutes}분 ({item.Reason})")));
-
-        return forecasts
-            .OrderBy(item => item.StartTime)
-            .Select(item => item.Text)
-            .Take(1)
-            .ToArray();
     }
 
     private static int CreateCampaignSeed(string airportId, int dayNumber)
