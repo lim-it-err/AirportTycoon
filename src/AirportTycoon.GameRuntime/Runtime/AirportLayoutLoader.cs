@@ -34,8 +34,9 @@ public static class AirportLayoutLoader
             runway.ThresholdNode,
             runway.ExitNode,
             runway.Active)).ToArray();
+        var standGroups = ResolveStandGroups(dto, scenario);
 
-        Validate(fullPath, scenario, nodes, edges, runways, dto.StandNodes);
+        Validate(fullPath, scenario, nodes, edges, runways, standGroups, dto.StandNodes);
 
         return new AirportLayout(
             dto.AirportId,
@@ -43,7 +44,41 @@ public static class AirportLayoutLoader
             nodes,
             edges,
             runways,
+            standGroups,
             new Dictionary<string, string>(dto.StandNodes, StringComparer.OrdinalIgnoreCase));
+    }
+
+    private static IReadOnlyList<StandGroupDefinition> ResolveStandGroups(LayoutDto dto, AirportScenario scenario)
+    {
+        var scenarioStandIds = scenario.Stands
+            .Select(stand => stand.StandId)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (dto.StandGroups.Count > 0)
+        {
+            return dto.StandGroups
+                .Select(group => new
+                {
+                    group.GroupId,
+                    group.Title,
+                    StandIds = group.StandIds.Where(scenarioStandIds.Contains).ToArray(),
+                })
+                .Where(group => group.StandIds.Length > 0)
+                .Select(group => new StandGroupDefinition(group.GroupId, group.Title, group.StandIds))
+                .ToArray();
+        }
+
+        if (scenario.Stands.Count == 0)
+        {
+            return Array.Empty<StandGroupDefinition>();
+        }
+
+        return new[]
+        {
+            new StandGroupDefinition(
+                "ALL",
+                "게이트",
+                scenario.Stands.Select(stand => stand.StandId)),
+        };
     }
 
     private static void Validate(
@@ -52,6 +87,7 @@ public static class AirportLayoutLoader
         IReadOnlyList<AirportLayoutNode> nodes,
         IReadOnlyList<AirportLayoutEdge> edges,
         IReadOnlyList<AirportRunwayLayout> runways,
+        IReadOnlyList<StandGroupDefinition> standGroups,
         IReadOnlyDictionary<string, string> standNodes)
     {
         var nodeMap = new Dictionary<string, AirportLayoutNode>(StringComparer.OrdinalIgnoreCase);
@@ -99,6 +135,32 @@ public static class AirportLayoutLoader
                 throw new InvalidOperationException($"레이아웃 검증 실패({layoutPath}): standNodes 가 존재하지 않는 노드를 참조합니다: {pair.Key}->{pair.Value}");
             }
         }
+
+        var scenarioStandIds = scenario.Stands.Select(stand => stand.StandId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var groupedStandIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var group in standGroups)
+        {
+            foreach (var standId in group.StandIds)
+            {
+                if (!scenarioStandIds.Contains(standId))
+                {
+                    throw new InvalidOperationException($"레이아웃 검증 실패({layoutPath}): standGroups 가 시나리오에 없는 스탠드를 참조합니다: {group.GroupId}->{standId}");
+                }
+
+                if (!groupedStandIds.Add(standId))
+                {
+                    throw new InvalidOperationException($"레이아웃 검증 실패({layoutPath}): standGroups 에 중복 스탠드가 있습니다: {standId}");
+                }
+            }
+        }
+
+        foreach (var standId in scenarioStandIds)
+        {
+            if (!groupedStandIds.Contains(standId))
+            {
+                throw new InvalidOperationException($"레이아웃 검증 실패({layoutPath}): standGroups 에 시나리오 스탠드가 누락되었습니다: {standId}");
+            }
+        }
     }
 
     private static AirportLayoutNodeKind ParseNodeKind(string kind)
@@ -136,6 +198,8 @@ public static class AirportLayoutLoader
         public List<EdgeDto> Edges { get; set; } = new();
 
         public List<RunwayDto> Runways { get; set; } = new();
+
+        public List<StandGroupDto> StandGroups { get; set; } = new();
 
         public Dictionary<string, string> StandNodes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     }
@@ -176,5 +240,14 @@ public static class AirportLayoutLoader
         public string ExitNode { get; set; } = string.Empty;
 
         public bool Active { get; set; }
+    }
+
+    private sealed class StandGroupDto
+    {
+        public string GroupId { get; set; } = string.Empty;
+
+        public string Title { get; set; } = string.Empty;
+
+        public List<string> StandIds { get; set; } = new();
     }
 }

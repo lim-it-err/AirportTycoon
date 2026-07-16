@@ -13,6 +13,7 @@ public sealed class AirportLayout
         IEnumerable<AirportLayoutNode> nodes,
         IEnumerable<AirportLayoutEdge> edges,
         IEnumerable<AirportRunwayLayout> runways,
+        IEnumerable<StandGroupDefinition> standGroups,
         IReadOnlyDictionary<string, string> standNodeMap)
     {
         if (string.IsNullOrWhiteSpace(airportId))
@@ -25,6 +26,7 @@ public sealed class AirportLayout
         Nodes = (nodes ?? throw new ArgumentNullException(nameof(nodes))).ToArray();
         Edges = (edges ?? throw new ArgumentNullException(nameof(edges))).ToArray();
         Runways = (runways ?? throw new ArgumentNullException(nameof(runways))).ToArray();
+        StandGroups = (standGroups ?? throw new ArgumentNullException(nameof(standGroups))).ToArray();
         StandNodeMap = standNodeMap ?? throw new ArgumentNullException(nameof(standNodeMap));
 
         _nodesById = Nodes.ToDictionary(node => node.NodeId, StringComparer.OrdinalIgnoreCase);
@@ -40,6 +42,8 @@ public sealed class AirportLayout
     public IReadOnlyList<AirportLayoutEdge> Edges { get; }
 
     public IReadOnlyList<AirportRunwayLayout> Runways { get; }
+
+    public IReadOnlyList<StandGroupDefinition> StandGroups { get; }
 
     public IReadOnlyDictionary<string, string> StandNodeMap { get; }
 

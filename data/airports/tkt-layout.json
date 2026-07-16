@@ -1,0 +1,45 @@
+{
+  "airportId": "TKT",
+  "viewport": { "width": 1920, "height": 1080 },
+  "nodes": [
+    { "nodeId": "RW14R-THR", "x": 180, "y": 380, "kind": "runwayEnd" },
+    { "nodeId": "RW14R-EXIT", "x": 780, "y": 380, "kind": "runwayEnd" },
+    { "nodeId": "HP-ARR", "x": 860, "y": 470, "kind": "holdPoint" },
+    { "nodeId": "HP-DEP", "x": 620, "y": 540, "kind": "holdPoint" },
+    { "nodeId": "TX-A", "x": 920, "y": 540, "kind": "taxi" },
+    { "nodeId": "TX-B", "x": 1120, "y": 600, "kind": "taxi" },
+    { "nodeId": "BUS-GATE", "x": 1460, "y": 472, "kind": "busGate" },
+    { "nodeId": "BUS-R1-A", "x": 1518, "y": 620, "kind": "taxi" },
+    { "nodeId": "BUS-R1-B", "x": 1606, "y": 706, "kind": "taxi" },
+    { "nodeId": "STAND-G1", "x": 1330, "y": 600, "kind": "stand" },
+    { "nodeId": "STAND-G2", "x": 1450, "y": 600, "kind": "stand" },
+    { "nodeId": "STAND-R1", "x": 1680, "y": 760, "kind": "stand" }
+  ],
+  "edges": [
+    { "from": "RW14R-THR", "to": "RW14R-EXIT", "kind": "runway" },
+    { "from": "RW14R-EXIT", "to": "HP-ARR", "kind": "taxiway" },
+    { "from": "HP-ARR", "to": "TX-A", "kind": "taxiway" },
+    { "from": "TX-A", "to": "TX-B", "kind": "taxiway" },
+    { "from": "TX-B", "to": "STAND-G1", "kind": "taxiway" },
+    { "from": "TX-B", "to": "STAND-G2", "kind": "taxiway" },
+    { "from": "TX-B", "to": "STAND-R1", "kind": "taxiway" },
+    { "from": "TX-A", "to": "HP-DEP", "kind": "taxiway" },
+    { "from": "HP-DEP", "to": "RW14R-THR", "kind": "taxiway" },
+    { "from": "BUS-GATE", "to": "BUS-R1-A", "kind": "busroad" },
+    { "from": "BUS-R1-A", "to": "BUS-R1-B", "kind": "busroad" },
+    { "from": "BUS-R1-B", "to": "STAND-R1", "kind": "busroad" }
+  ],
+  "runways": [
+    { "runwayId": "RWY14R", "thresholdNode": "RW14R-THR", "exitNode": "RW14R-EXIT", "active": true }
+  ],
+  "standGroups": [
+    { "groupId": "T1", "title": "T1 게이트 G1", "standIds": ["G1"] },
+    { "groupId": "T2", "title": "T2 게이트 G2", "standIds": ["G2"] },
+    { "groupId": "REMOTE", "title": "리모트 R1", "standIds": ["R1"] }
+  ],
+  "standNodes": {
+    "G1": "STAND-G1",
+    "G2": "STAND-G2",
+    "R1": "STAND-R1"
+  }
+}

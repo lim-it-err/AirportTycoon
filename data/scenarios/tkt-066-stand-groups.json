@@ -1,0 +1,17 @@
+{
+  "scenarioId": "tkt-066-stand-groups",
+  "runwayId": "RWY14R",
+  "startTime": "06:00",
+  "endTime": "08:30",
+  "stands": [
+    { "standId": "G1", "type": "contact-single" },
+    { "standId": "G2", "type": "contact-single" },
+    { "standId": "R1", "type": "remote" }
+  ],
+  "busFleet": { "count": 1, "roundTripMinutes": 12 },
+  "rotations": [
+    { "rotationId": "ROT-6601", "aircraftId": "HL6601", "aircraftType": "B738", "arrivalFlightNumber": "AT6601", "departureFlightNumber": "AT6602", "arrivalSlotTime": "06:00", "departureSlotTime": "07:10", "minimumTurnaroundMinutes": 35 },
+    { "rotationId": "ROT-6602", "aircraftId": "HL6602", "aircraftType": "A321", "arrivalFlightNumber": "AT6611", "departureFlightNumber": "AT6612", "arrivalSlotTime": "06:05", "departureSlotTime": "07:15", "minimumTurnaroundMinutes": 35 },
+    { "rotationId": "ROT-6603", "aircraftId": "HL6603", "aircraftType": "B772", "arrivalFlightNumber": "AT6621", "departureFlightNumber": "AT6622", "arrivalSlotTime": "06:10", "departureSlotTime": "07:40", "minimumTurnaroundMinutes": 60 }
+  ]
+}

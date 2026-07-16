@@ -53,6 +53,9 @@
   "runways": [
     { "runwayId": "RWY07", "thresholdNode": "RW07-THR", "exitNode": "RW07-EXIT", "active": true }
   ],
+  "standGroups": [
+    { "groupId": "CJU", "title": "CJU 게이트 G1~R4", "standIds": ["G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8", "R1", "R2", "R3", "R4"] }
+  ],
   "standNodes": {
     "G1": "STAND-G1",
     "G2": "STAND-G2",

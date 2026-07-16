@@ -6,6 +6,7 @@ param(
     [ValidateSet('', '1.5h', '3h', '6h')]
     [string]$BoardZoom = "",
     [string]$ScenarioPath = "",
+    [string]$CollapsedStandGroups = "",
     [string]$DragFlight = "",
     [string]$DragSlot = "",
     [switch]$ClearDragBeforeCapture,
@@ -61,6 +62,9 @@ try {
     if (-not [string]::IsNullOrWhiteSpace($ScenarioPath)) {
         $env:AIRPORTTYCOON_SCENARIO_PATH = $ScenarioPath
     }
+    if (-not [string]::IsNullOrWhiteSpace($CollapsedStandGroups)) {
+        $env:AIRPORTTYCOON_CAPTURE_COLLAPSED_STAND_GROUPS = $CollapsedStandGroups
+    }
     if (-not [string]::IsNullOrWhiteSpace($DragFlight)) {
         $env:AIRPORTTYCOON_CAPTURE_DRAG_FLIGHT = $DragFlight
     }
@@ -93,6 +97,7 @@ finally {
     Remove-Item Env:AIRPORTTYCOON_CAPTURE_EXIT -ErrorAction SilentlyContinue
     Remove-Item Env:AIRPORTTYCOON_CAPTURE_BOARD_ZOOM -ErrorAction SilentlyContinue
     Remove-Item Env:AIRPORTTYCOON_SCENARIO_PATH -ErrorAction SilentlyContinue
+    Remove-Item Env:AIRPORTTYCOON_CAPTURE_COLLAPSED_STAND_GROUPS -ErrorAction SilentlyContinue
     Remove-Item Env:AIRPORTTYCOON_CAPTURE_DRAG_FLIGHT -ErrorAction SilentlyContinue
     Remove-Item Env:AIRPORTTYCOON_CAPTURE_DRAG_SLOT -ErrorAction SilentlyContinue
     Remove-Item Env:AIRPORTTYCOON_CAPTURE_DRAG_ROTATION -ErrorAction SilentlyContinue

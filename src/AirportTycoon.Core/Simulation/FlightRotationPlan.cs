@@ -18,7 +18,10 @@ public sealed class FlightRotationPlan
         double loadFactor = 0.85d,
         string? aircraftTypeId = null,
         RecoveryProfile recoveryProfile = RecoveryProfile.None,
-        int holdingBudgetMinutes = 35)
+        int holdingBudgetMinutes = 35,
+        string? runwayId = null,
+        string? arrivalRunwayId = null,
+        string? departureRunwayId = null)
     {
         if (string.IsNullOrWhiteSpace(rotationId))
         {
@@ -86,6 +89,9 @@ public sealed class FlightRotationPlan
         AircraftTypeId = string.IsNullOrWhiteSpace(aircraftTypeId) ? null : aircraftTypeId;
         RecoveryProfile = recoveryProfile;
         HoldingBudgetMinutes = holdingBudgetMinutes;
+        RunwayId = string.IsNullOrWhiteSpace(runwayId) ? null : runwayId.Trim();
+        ArrivalRunwayId = string.IsNullOrWhiteSpace(arrivalRunwayId) ? RunwayId : arrivalRunwayId.Trim();
+        DepartureRunwayId = string.IsNullOrWhiteSpace(departureRunwayId) ? RunwayId : departureRunwayId.Trim();
     }
 
     public string RotationId { get; }
@@ -119,4 +125,10 @@ public sealed class FlightRotationPlan
     public RecoveryProfile RecoveryProfile { get; }
 
     public int HoldingBudgetMinutes { get; }
+
+    public string? RunwayId { get; }
+
+    public string? ArrivalRunwayId { get; }
+
+    public string? DepartureRunwayId { get; }
 }

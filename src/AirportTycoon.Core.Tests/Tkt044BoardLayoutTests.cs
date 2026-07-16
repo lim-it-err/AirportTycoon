@@ -37,4 +37,14 @@ public sealed class Tkt044BoardLayoutTests
         Assert.InRange(layout.StandRowHeight, 38.0f, 68.0f);
         Assert.True(layout.ContentHeight <= 720.0f);
     }
+
+    [Fact]
+    public void MultiRunwayLayoutPushesStandRowsBelowAllRunwayRows()
+    {
+        var layout = BoardLayout.CreateMinimum(standCount: 3, runwayCount: 3);
+
+        Assert.Equal(3, layout.RunwayCount);
+        Assert.Equal(layout.RunwayRowHeight * 3, layout.RunwayRowsHeight);
+        Assert.True(layout.GetStandRowTop(0) >= layout.HeaderHeight + layout.RunwayRowsHeight + layout.WaitingTrayHeight);
+    }
 }

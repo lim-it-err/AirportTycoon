@@ -6,14 +6,16 @@
 
 ## Backlog
 
-- `TKT-065` `P1` `0.7` `즉시 가능 — ICN 전제, 코어라 DES 불요` 다중 활주로 지원
-- `TKT-066` `P2` `0.7` `즉시 가능 — DES-008 §2-3 스펙 확정` 행 그룹 접기 — 스케일 UX 2차
 
 ## Started
+
 
 ## Blocked
 
 ## Need Review
+
+- `TKT-066` `P2` `0.7` `need_review — 행 그룹 접기+요약/경고 캡처, 스모크 통과` 행 그룹 접기 — 스케일 UX 2차
+- `TKT-065` `P1` `0.7` `need_review — 다중 활주로 코어+보드 행, 스모크 통과` 다중 활주로 지원
 
 ## Finished
 

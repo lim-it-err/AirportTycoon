@@ -13,10 +13,12 @@ public sealed class BoardSnapshot
         IEnumerable<BoardStandAllocationSnapshot>? standAllocations = null,
         IEnumerable<BoardWaitingFlightSnapshot>? waitingFlights = null,
         BoardBusFleetSnapshot? busFleet = null,
-        TimeSpan? curfewTime = null)
+        TimeSpan? curfewTime = null,
+        IEnumerable<string>? runwayIds = null)
     {
         ScenarioId = scenarioId ?? throw new ArgumentNullException(nameof(scenarioId));
         RunwayId = runwayId ?? throw new ArgumentNullException(nameof(runwayId));
+        RunwayIds = (runwayIds ?? new[] { runwayId }).ToArray();
         StartTime = startTime;
         EndTime = endTime;
         CurfewTime = curfewTime;
@@ -31,6 +33,8 @@ public sealed class BoardSnapshot
     public string ScenarioId { get; }
 
     public string RunwayId { get; }
+
+    public IReadOnlyList<string> RunwayIds { get; }
 
     public TimeSpan StartTime { get; }
 

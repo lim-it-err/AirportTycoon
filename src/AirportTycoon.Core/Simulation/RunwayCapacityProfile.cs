@@ -2,7 +2,7 @@ namespace AirportTycoon.Core.Simulation;
 
 public sealed class RunwayCapacityProfile
 {
-    public RunwayCapacityProfile(TimeSpan startTime, TimeSpan endTime, int capacityPerHour, int forecastLeadMinutes = 30, string reason = "Weather")
+    public RunwayCapacityProfile(TimeSpan startTime, TimeSpan endTime, int capacityPerHour, int forecastLeadMinutes = 30, string reason = "Weather", string? runwayId = null)
     {
         if (endTime <= startTime)
         {
@@ -24,6 +24,7 @@ public sealed class RunwayCapacityProfile
         CapacityPerHour = capacityPerHour;
         ForecastLeadMinutes = forecastLeadMinutes;
         Reason = string.IsNullOrWhiteSpace(reason) ? "Weather" : reason;
+        RunwayId = string.IsNullOrWhiteSpace(runwayId) ? null : runwayId.Trim();
     }
 
     public TimeSpan StartTime { get; }
@@ -35,4 +36,6 @@ public sealed class RunwayCapacityProfile
     public int ForecastLeadMinutes { get; }
 
     public string Reason { get; }
+
+    public string? RunwayId { get; }
 }

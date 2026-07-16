@@ -42,7 +42,8 @@ public sealed partial class M0Simulation
                 standAllocations.OrderBy(allocation => allocation.StandId, StringComparer.OrdinalIgnoreCase).ThenBy(allocation => allocation.OccupiedFromTime),
                 waitingFlights,
                 BuildBusFleetSnapshot(),
-                _simulation._scenario.CurfewTime);
+                _simulation._scenario.CurfewTime,
+                _simulation._scenario.Runways);
         }
 
         private void AddWaitingFlight(List<BoardWaitingFlightSnapshot> waitingFlights, FlightRotationState state)
@@ -107,7 +108,7 @@ public sealed partial class M0Simulation
             }
 
             var occupiedFrom = _simulation.GetDisplayedStandStartTime(occupiedState);
-            var occupiedUntil = _simulation._slotTable.GetAssignedSlot(occupiedState.Plan.DepartureFlightNumber) ?? _simulation.GetOperationalReadyForDepartureTime(occupiedState);
+            var occupiedUntil = _simulation.GetAssignedSlot(occupiedState, occupiedState.Plan.DepartureFlightNumber) ?? _simulation.GetOperationalReadyForDepartureTime(occupiedState);
             var total = Math.Max(1.0, (occupiedUntil - occupiedFrom).TotalMinutes);
             var progress = Math.Clamp((float)((_simulation._clock.CurrentTime - occupiedFrom).TotalMinutes / total), 0.0f, 1.0f);
 
@@ -135,7 +136,7 @@ public sealed partial class M0Simulation
                 ? GetDelayVisualStatus(delayMinutes)
                 : state.Phase == FlightPhase.Diverted ? BoardFlightVisualStatus.Cancelled : BoardFlightVisualStatus.Done;
             var onboardWaitMinutes = _simulation.GetCurrentOnboardWaitMinutes(state);
-            var departureDelayMinutes = CalculateDepartureDelayMinutes(_simulation.GetOperationalReadyForDepartureTime(state), _simulation._slotTable.GetAssignedSlot(state.Plan.DepartureFlightNumber));
+            var departureDelayMinutes = CalculateDepartureDelayMinutes(_simulation.GetOperationalReadyForDepartureTime(state), _simulation.GetAssignedSlot(state, state.Plan.DepartureFlightNumber));
             var delayPenalty = CalculateDelaySatisfactionPenalty(departureDelayMinutes);
             var onboardWaitPenalty = CalculateOnboardWaitSatisfactionPenalty(onboardWaitMinutes);
             var remotePenalty = _simulation.GetRemoteStandSatisfactionPenalty(state);
@@ -155,7 +156,7 @@ public sealed partial class M0Simulation
                 state.Plan.AircraftId,
                 state.Plan.ArrivalFlightNumber,
                 state.Plan.DepartureFlightNumber,
-                _simulation._scenario.RunwayId,
+                _simulation.GetArrivalRunwayId(state),
                 RunwayOperationType.Arrival,
                 state.AssignedArrivalSlotTime,
                 state.Phase,
@@ -181,7 +182,7 @@ public sealed partial class M0Simulation
 
         private BoardFlightSnapshot BuildDepartureSnapshot(FlightRotationState state)
         {
-            var departureSlot = _simulation._slotTable.GetAssignedSlot(state.Plan.DepartureFlightNumber);
+            var departureSlot = _simulation.GetAssignedSlot(state, state.Plan.DepartureFlightNumber);
             var delayMinutes = CalculateDepartureDelayMinutes(_simulation.GetOperationalReadyForDepartureTime(state), departureSlot);
             var waitingReason = GetWaitingReason(state, departureSlot);
             var expectedWaitMinutes = GetExpectedWaitMinutes(state, departureSlot, waitingReason);
@@ -197,7 +198,7 @@ public sealed partial class M0Simulation
                 state.Plan.AircraftId,
                 state.Plan.DepartureFlightNumber,
                 state.Plan.ArrivalFlightNumber,
-                _simulation._scenario.RunwayId,
+                _simulation.GetDepartureRunwayId(state),
                 RunwayOperationType.Departure,
                 departureSlot ?? state.Plan.DepartureSlotTime ?? _simulation.GetOperationalReadyForDepartureTime(state),
                 state.Phase,

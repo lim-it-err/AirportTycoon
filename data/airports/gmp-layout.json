@@ -50,6 +50,9 @@
     { "runwayId": "RWY14R", "thresholdNode": "RW14R-THR", "exitNode": "RW14R-EXIT", "active": true },
     { "runwayId": "RWY14L", "thresholdNode": "RW14L-THR", "exitNode": "RW14L-EXIT", "active": false }
   ],
+  "standGroups": [
+    { "groupId": "GMP", "title": "GMP 게이트 G1~R3", "standIds": ["G1", "G2", "G3", "G4", "G5", "G6", "R1", "R2", "R3"] }
+  ],
   "standNodes": {
     "G1": "STAND-G1",
     "G2": "STAND-G2",

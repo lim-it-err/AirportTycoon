@@ -42,10 +42,14 @@ public partial class SlotBoardControl : Control
     private BoardLayout? _dragLayout;
     private bool _showAirlineTagLayer;
     private readonly HashSet<string> _contractRotationIds = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _collapsedStandGroupIds = new(StringComparer.OrdinalIgnoreCase);
+    private IReadOnlyList<StandGroupDefinition> _configuredStandGroups = Array.Empty<StandGroupDefinition>();
 
     private float HeaderHeight => GetActiveLayout().HeaderHeight;
 
     private float RunwayRowHeight => GetActiveLayout().RunwayRowHeight;
+
+    private float RunwayRowsHeight => GetActiveLayout().RunwayRowsHeight;
 
     private float WaitingTrayHeight => GetActiveLayout().WaitingTrayHeight;
 
@@ -183,6 +187,35 @@ public partial class SlotBoardControl : Control
             }
         }
 
+        QueueRedraw();
+    }
+
+    public void SetStandGroups(IReadOnlyList<StandGroupDefinition>? standGroups)
+    {
+        _configuredStandGroups = standGroups ?? Array.Empty<StandGroupDefinition>();
+        var knownGroupIds = _configuredStandGroups
+            .Select(group => group.GroupId)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        _collapsedStandGroupIds.RemoveWhere(groupId => !knownGroupIds.Contains(groupId));
+        RefreshMinimumSize();
+        QueueRedraw();
+    }
+
+    public void SetCollapsedStandGroups(IEnumerable<string>? groupIds)
+    {
+        _collapsedStandGroupIds.Clear();
+        var knownGroupIds = _configuredStandGroups
+            .Select(group => group.GroupId)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var groupId in groupIds ?? Array.Empty<string>())
+        {
+            if (!string.IsNullOrWhiteSpace(groupId) && knownGroupIds.Contains(groupId))
+            {
+                _collapsedStandGroupIds.Add(groupId.Trim());
+            }
+        }
+
+        RefreshMinimumSize();
         QueueRedraw();
     }
 
@@ -336,6 +369,13 @@ public partial class SlotBoardControl : Control
 
     private bool HandleMousePressed(Vector2 position)
     {
+        if (TryToggleStandGroupAt(position))
+        {
+            DiagnosticEvent?.Invoke($"stand group toggle {FormatPosition(position)}");
+            ReleasePointerState();
+            return true;
+        }
+
         var hit = FindBlock(position);
         DiagnosticEvent?.Invoke($"click y={position.Y:F1} | {FormatStandRows()} | 판정={GetStandAtPosition(position) ?? "null"} | hit={(hit is null ? "null" : $"{hit.FlightNumber}:{hit.Kind}")} | Size.Y={Size.Y:F1}");
         if (hit is null)
@@ -575,10 +615,15 @@ public partial class SlotBoardControl : Control
             return;
         }
 
-        DrawRect(new Rect2(0, HeaderHeight, LeftLabelWidth, RunwayRowHeight), new Color("#10192A"));
-        DrawRect(new Rect2(LeftLabelWidth, HeaderHeight, Size.X - LeftLabelWidth, RunwayRowHeight), new Color("#0E1420"));
-        DrawString(ThemeDB.FallbackFont, new Vector2(12.0f, HeaderHeight + (RunwayRowHeight * 0.36f)), _snapshot.RunwayId, HorizontalAlignment.Left, LeftLabelWidth - 24.0f, 13, new Color("#C9D4E5"));
-        DrawString(ThemeDB.FallbackFont, new Vector2(12.0f, HeaderHeight + (RunwayRowHeight * 0.66f)), "▼ 도착 / ▲ 출발", HorizontalAlignment.Left, LeftLabelWidth - 24.0f, 10, new Color("#7D8EA8"));
+        foreach (var runwayId in GetRunwayIds())
+        {
+            var top = GetRunwayRowTop(runwayId);
+            var index = GetRunwayIndex(runwayId);
+            DrawRect(new Rect2(0, top, LeftLabelWidth, RunwayRowHeight), new Color("#10192A"));
+            DrawRect(new Rect2(LeftLabelWidth, top, Size.X - LeftLabelWidth, RunwayRowHeight), new Color(index % 2 == 0 ? "#0E1420" : "#111A29"));
+            DrawString(ThemeDB.FallbackFont, new Vector2(12.0f, top + (RunwayRowHeight * 0.36f)), runwayId, HorizontalAlignment.Left, LeftLabelWidth - 24.0f, 13, new Color("#C9D4E5"));
+            DrawString(ThemeDB.FallbackFont, new Vector2(12.0f, top + (RunwayRowHeight * 0.66f)), "▼ 도착 / ▲ 출발", HorizontalAlignment.Left, LeftLabelWidth - 24.0f, 10, new Color("#7D8EA8"));
+        }
     }
 
     private void DrawWaitingTray()
@@ -588,7 +633,7 @@ public partial class SlotBoardControl : Control
             return;
         }
 
-        var top = HeaderHeight + RunwayRowHeight;
+        var top = HeaderHeight + RunwayRowsHeight;
         DrawRect(new Rect2(0, top, LeftLabelWidth, WaitingTrayHeight), new Color("#10192A"));
         DrawRect(new Rect2(LeftLabelWidth, top, Size.X - LeftLabelWidth, WaitingTrayHeight), new Color("#0F1826"));
         DrawString(ThemeDB.FallbackFont, new Vector2(12.0f, top + Math.Min(22.0f, WaitingTrayHeight * 0.48f)), "게이트 대기", HorizontalAlignment.Left, LeftLabelWidth - 24.0f, 12, new Color("#C9D4E5"));
@@ -620,20 +665,73 @@ public partial class SlotBoardControl : Control
             return;
         }
 
-        for (var index = 0; index < _snapshot.Stands.Count; index++)
+        var rows = BuildVisibleStandRows();
+        for (var rowIndex = 0; rowIndex < rows.Count; rowIndex++)
         {
-            var stand = _snapshot.Stands[index];
-            var top = GetStandRowTop(index);
-            DrawRect(new Rect2(0, top, LeftLabelWidth, StandRowHeight), new Color("#10192A"));
-            DrawRect(new Rect2(LeftLabelWidth, top, Size.X - LeftLabelWidth, StandRowHeight), new Color(index % 2 == 0 ? "#0E1420" : "#111A29"));
-
-            var label = stand.StandType switch
+            var row = rows[rowIndex];
+            var top = GetStandRowTopByVisibleRow(rowIndex);
+            if (row.Kind == StandBoardRowKind.Group && row.Group is not null)
             {
-                StandType.ContactDouble => $"GATE {stand.StandId} ⊫ 대형기",
-                StandType.Remote => $"RMT {stand.StandId} 🚌 버스",
-                _ => $"GATE {stand.StandId} 일반",
-            };
-            DrawString(ThemeDB.FallbackFont, new Vector2(12.0f, top + 22.0f), label, HorizontalAlignment.Left, LeftLabelWidth - 24.0f, 12, new Color("#C9D4E5"));
+                DrawStandGroupRow(row.Group, top, rowIndex);
+                continue;
+            }
+
+            if (!row.StandIndex.HasValue)
+            {
+                continue;
+            }
+
+            DrawStandRow(_snapshot.Stands[row.StandIndex.Value], top, rowIndex);
+        }
+    }
+
+    private void DrawStandRow(BoardStandSnapshot stand, float top, int rowIndex)
+    {
+        DrawRect(new Rect2(0, top, LeftLabelWidth, StandRowHeight), new Color("#10192A"));
+        DrawRect(new Rect2(LeftLabelWidth, top, Size.X - LeftLabelWidth, StandRowHeight), new Color(rowIndex % 2 == 0 ? "#0E1420" : "#111A29"));
+
+        var label = stand.StandType switch
+        {
+            StandType.ContactDouble => $"GATE {stand.StandId} ⊫ 대형기",
+            StandType.Remote => $"RMT {stand.StandId} 🚌 버스",
+            _ => $"GATE {stand.StandId} 일반",
+        };
+        DrawString(ThemeDB.FallbackFont, new Vector2(12.0f, top + 22.0f), label, HorizontalAlignment.Left, LeftLabelWidth - 24.0f, 12, new Color("#C9D4E5"));
+    }
+
+    private void DrawStandGroupRow(StandGroupDefinition group, float top, int rowIndex)
+    {
+        if (_snapshot is null)
+        {
+            return;
+        }
+
+        var summary = BuildStandGroupSummary(group);
+        var collapsed = _collapsedStandGroupIds.Contains(group.GroupId);
+        var fill = rowIndex % 2 == 0 ? new Color("#142033") : new Color("#16243A");
+        DrawRect(new Rect2(0, top, LeftLabelWidth, StandRowHeight), new Color("#111C2E"));
+        DrawRect(new Rect2(LeftLabelWidth, top, Size.X - LeftLabelWidth, StandRowHeight), fill);
+        if (summary.WarningCount > 0)
+        {
+            DrawRect(new Rect2(0, top + 3.0f, 4.0f, StandRowHeight - 6.0f), new Color("#E5A93D"));
+        }
+
+        var icon = collapsed ? "▸" : "▾";
+        DrawString(ThemeDB.FallbackFont, new Vector2(12.0f, top + 22.0f), $"{icon} {group.Title}", HorizontalAlignment.Left, LeftLabelWidth - 24.0f, 12, new Color("#D6E4F8"));
+        DrawString(ThemeDB.FallbackFont, new Vector2(12.0f, top + 39.0f), $"{summary.OccupiedCount}/{summary.TotalCount} 점유", HorizontalAlignment.Left, LeftLabelWidth - 24.0f, 10, new Color("#8FA1BA"));
+
+        var barRect = new Rect2(LeftLabelWidth + 12.0f, top + (StandRowHeight * 0.5f) - 4.0f, 116.0f, 8.0f);
+        DrawRect(barRect, new Color("#0A101B"));
+        DrawRect(new Rect2(barRect.Position, new Vector2(barRect.Size.X * summary.OccupancyRatio, barRect.Size.Y)), summary.WarningCount > 0 ? new Color("#E5A93D") : new Color("#35C4D7"));
+        DrawRect(barRect, new Color("#40506B"), false, 1.0f);
+
+        if (summary.WarningCount > 0)
+        {
+            var text = $"⚠ {summary.WarningCount}";
+            var badgeRect = new Rect2(barRect.End.X + 10.0f, top + (StandRowHeight * 0.5f) - 10.0f, 42.0f, 20.0f);
+            DrawRect(badgeRect, new Color("#4A3616"));
+            DrawRect(badgeRect, new Color("#E5A93D"), false, 1.2f);
+            DrawString(ThemeDB.FallbackFont, new Vector2(badgeRect.Position.X + 7.0f, GetTextBaselineY(badgeRect, 10)), text, HorizontalAlignment.Left, badgeRect.Size.X - 10.0f, 10, new Color("#F7D693"));
         }
     }
 
@@ -664,7 +762,7 @@ public partial class SlotBoardControl : Control
     {
         var width = Math.Max(10.0f, SlotMinutes * GetMinuteWidth());
         var x = GetSlotX(slotTime) - (width * 0.5f);
-        return new Rect2(x + 1.0f, HeaderHeight + insetY, width - 2.0f, RunwayRowHeight - (insetY * 2.0f));
+        return new Rect2(x + 1.0f, GetRunwayRowTop(GetDragRunwayId()) + insetY, width - 2.0f, RunwayRowHeight - (insetY * 2.0f));
     }
 
     private void DrawStandPreviewRows()
@@ -682,7 +780,11 @@ public partial class SlotBoardControl : Control
                 continue;
             }
 
-            var top = GetStandRowTop(index);
+            if (!TryGetStandRowTop(index, out var top))
+            {
+                continue;
+            }
+
             var rect = new Rect2(LeftLabelWidth + 1.0f, top + 3.0f, Size.X - LeftLabelWidth - 14.0f, StandRowHeight - 6.0f);
             var color = preview.CanApply
                 ? preview.PenaltyMinutes > 0
@@ -779,6 +881,11 @@ public partial class SlotBoardControl : Control
 
             var arrival = _snapshot.Flights.FirstOrDefault(flight => string.Equals(flight.FlightNumber, allocation.ArrivalFlightNumber, StringComparison.OrdinalIgnoreCase));
             var departure = _snapshot.Flights.FirstOrDefault(flight => string.Equals(flight.FlightNumber, allocation.DepartureFlightNumber, StringComparison.OrdinalIgnoreCase));
+            if (!TryGetStandRowTop(standIndex.Value, out _))
+            {
+                continue;
+            }
+
             var standRect = GetStandBlockRect(standIndex.Value, allocation);
             var highlight = IsSelected(allocation.ArrivalFlightNumber, allocation.DepartureFlightNumber);
             var alpha = highlight ? 0.94f : hasSelection ? 0.10f : 0.25f;
@@ -827,6 +934,11 @@ public partial class SlotBoardControl : Control
         for (var index = 0; index < _snapshot.Stands.Count; index++)
         {
             var stand = _snapshot.Stands[index];
+            if (!TryGetStandRowTop(index, out _))
+            {
+                continue;
+            }
+
             foreach (var allocation in _snapshot.StandAllocations.Where(allocation => string.Equals(allocation.StandId, stand.StandId, StringComparison.OrdinalIgnoreCase)))
             {
                 var next = FindNextRotationFlight(allocation);
@@ -1008,6 +1120,11 @@ public partial class SlotBoardControl : Control
         for (var index = 0; index < _snapshot.Stands.Count; index++)
         {
             var stand = _snapshot.Stands[index];
+            if (!TryGetStandRowTop(index, out _))
+            {
+                continue;
+            }
+
             var allocations = _snapshot.StandAllocations
                 .Where(allocation => string.Equals(allocation.StandId, stand.StandId, StringComparison.OrdinalIgnoreCase))
                 .OrderBy(allocation => allocation.OccupiedFromTime)
@@ -1130,7 +1247,7 @@ public partial class SlotBoardControl : Control
         var fontSize = 12;
         var textSize = ThemeDB.FallbackFont.GetStringSize(text, HorizontalAlignment.Left, -1, fontSize);
         var x = GetSlotX(_dragSlotTime.Value) + 14.0f;
-        var rect = new Rect2(x, HeaderHeight + RunwayRowHeight + 8.0f, textSize.X + 16.0f, 22.0f);
+        var rect = new Rect2(x, HeaderHeight + RunwayRowsHeight + 8.0f, textSize.X + 16.0f, 22.0f);
         DrawRect(rect, hasCurfewThreat ? new Color("#4A1F1F") : new Color("#24314A"));
         DrawRect(rect, hasCurfewThreat ? new Color("#F09090") : new Color("#E5A93D"), false, 1.5f);
         DrawString(ThemeDB.FallbackFont, new Vector2(rect.Position.X + 8.0f, rect.Position.Y + 15.0f), text, HorizontalAlignment.Left, rect.Size.X - 12.0f, fontSize, hasCurfewThreat ? new Color("#F09090") : new Color("#F7D693"));
@@ -1151,7 +1268,7 @@ public partial class SlotBoardControl : Control
         var fontSize = 11;
         var textSize = ThemeDB.FallbackFont.GetStringSize(text, HorizontalAlignment.Left, -1, fontSize);
         var x = GetSlotX(_dragSlotTime.Value) + 14.0f;
-        var rect = new Rect2(x, HeaderHeight + RunwayRowHeight + 34.0f, textSize.X + 16.0f, 21.0f);
+        var rect = new Rect2(x, HeaderHeight + RunwayRowsHeight + 34.0f, textSize.X + 16.0f, 21.0f);
         var isExceeded = fuelFlight.IsFuelExceeded;
         var isLow = fuelFlight.IsFuelLow;
         var fill = isExceeded ? new Color("#4A1F1F") : isLow ? new Color("#4A3616") : new Color("#173529");
@@ -1187,9 +1304,10 @@ public partial class SlotBoardControl : Control
         var width = Math.Max(10.0f, SlotMinutes * GetMinuteWidth());
         var x = GetSlotX(markerTime) - (width * 0.5f);
         var markerHeight = Math.Max(28.0f, RunwayRowHeight * 0.60f);
+        var rowTop = GetRunwayRowTop(flight.RunwayId);
         var centerY = flight.OperationType == RunwayOperationType.Arrival
-            ? HeaderHeight + (RunwayRowHeight * 0.32f)
-            : HeaderHeight + (RunwayRowHeight * 0.68f);
+            ? rowTop + (RunwayRowHeight * 0.32f)
+            : rowTop + (RunwayRowHeight * 0.68f);
         return new Rect2(x, centerY - (markerHeight * 0.5f), width, markerHeight);
     }
 
@@ -1343,7 +1461,7 @@ public partial class SlotBoardControl : Control
 
     private TimeSpan? GetSlotAtPosition(Vector2 position)
     {
-        if (_snapshot is null || position.Y < HeaderHeight || position.Y > HeaderHeight + RunwayRowHeight)
+        if (_snapshot is null || position.Y < HeaderHeight || position.Y > HeaderHeight + RunwayRowsHeight)
         {
             return null;
         }
@@ -1371,12 +1489,17 @@ public partial class SlotBoardControl : Control
             return null;
         }
 
-        var layout = GetActiveLayout();
-        for (var index = 0; index < _snapshot.Stands.Count; index++)
+        foreach (var (row, rowIndex) in BuildVisibleStandRows().Select((row, index) => (row, index)))
         {
-            if (layout.ContainsStandY(index, position.Y))
+            if (row.Kind != StandBoardRowKind.Stand || !row.StandIndex.HasValue)
             {
-                return _snapshot.Stands[index].StandId;
+                continue;
+            }
+
+            var top = GetStandRowTopByVisibleRow(rowIndex);
+            if (position.Y >= top && position.Y <= top + StandRowHeight)
+            {
+                return _snapshot.Stands[row.StandIndex.Value].StandId;
             }
         }
 
@@ -1385,7 +1508,162 @@ public partial class SlotBoardControl : Control
 
     private float GetStandRowTop(int index)
     {
-        return GetActiveLayout().GetStandRowTop(index);
+        return TryGetStandRowTop(index, out var top) ? top : -1.0f;
+    }
+
+    private bool TryGetStandRowTop(int standIndex, out float top)
+    {
+        var rows = BuildVisibleStandRows();
+        for (var rowIndex = 0; rowIndex < rows.Count; rowIndex++)
+        {
+            var row = rows[rowIndex];
+            if (row.Kind == StandBoardRowKind.Stand && row.StandIndex == standIndex)
+            {
+                top = GetStandRowTopByVisibleRow(rowIndex);
+                return true;
+            }
+        }
+
+        top = 0.0f;
+        return false;
+    }
+
+    private float GetStandRowTopByVisibleRow(int rowIndex)
+    {
+        return GetActiveLayout().GetStandRowTop(rowIndex);
+    }
+
+    private int GetVisibleStandRowCount()
+    {
+        return BuildVisibleStandRows().Count;
+    }
+
+    private IReadOnlyList<StandBoardRow> BuildVisibleStandRows()
+    {
+        if (_snapshot is null)
+        {
+            return Array.Empty<StandBoardRow>();
+        }
+
+        var standIndexById = _snapshot.Stands
+            .Select((stand, index) => new { stand.StandId, index })
+            .ToDictionary(item => item.StandId, item => item.index, StringComparer.OrdinalIgnoreCase);
+        return StandGroupBoardPlanner.BuildRows(_snapshot.Stands.Select(stand => stand.StandId), _configuredStandGroups, _collapsedStandGroupIds)
+            .Select(row => row.Kind == StandGroupBoardRowKind.Group && row.Group is not null
+                ? StandBoardRow.ForGroup(row.Group)
+                : StandBoardRow.ForStand(standIndexById[row.StandId!]))
+            .ToArray();
+    }
+
+    private IReadOnlyList<StandGroupDefinition> GetEffectiveStandGroups()
+    {
+        if (_snapshot is null || _snapshot.Stands.Count == 0)
+        {
+            return Array.Empty<StandGroupDefinition>();
+        }
+
+        return StandGroupBoardPlanner.NormalizeGroups(_snapshot.Stands.Select(stand => stand.StandId), _configuredStandGroups);
+    }
+
+    private bool TryToggleStandGroupAt(Vector2 position)
+    {
+        if (_snapshot is null || position.X > GetStickyLabelRight())
+        {
+            return false;
+        }
+
+        var rows = BuildVisibleStandRows();
+        for (var rowIndex = 0; rowIndex < rows.Count; rowIndex++)
+        {
+            var row = rows[rowIndex];
+            if (row.Kind != StandBoardRowKind.Group || row.Group is null)
+            {
+                continue;
+            }
+
+            var top = GetStandRowTopByVisibleRow(rowIndex);
+            if (position.Y < top || position.Y > top + StandRowHeight)
+            {
+                continue;
+            }
+
+            if (!_collapsedStandGroupIds.Add(row.Group.GroupId))
+            {
+                _collapsedStandGroupIds.Remove(row.Group.GroupId);
+            }
+
+            RefreshMinimumSize();
+            QueueRedraw();
+            return true;
+        }
+
+        return false;
+    }
+
+    private StandGroupSummary BuildStandGroupSummary(StandGroupDefinition group)
+    {
+        if (_snapshot is null || group.StandIds.Count == 0)
+        {
+            return new StandGroupSummary(0, 0, 0);
+        }
+
+        var groupStandIds = group.StandIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var occupiedStandIds = _snapshot.StandAllocations
+            .Where(allocation => groupStandIds.Contains(allocation.StandId))
+            .Select(allocation => allocation.StandId)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Count();
+        var warningCount = _snapshot.StandAllocations.Count(allocation =>
+            groupStandIds.Contains(allocation.StandId) &&
+            (allocation.HasOverlapForecast || allocation.PenaltyMinutes > 0));
+
+        return new StandGroupSummary(group.StandIds.Count, occupiedStandIds, warningCount);
+    }
+
+    private IReadOnlyList<string> GetRunwayIds()
+    {
+        if (_snapshot is null)
+        {
+            return Array.Empty<string>();
+        }
+
+        return _snapshot.RunwayIds.Count == 0 ? new[] { _snapshot.RunwayId } : _snapshot.RunwayIds;
+    }
+
+    private string GetDragRunwayId()
+    {
+        if (_snapshot is null || string.IsNullOrWhiteSpace(_dragFlightNumber))
+        {
+            return _snapshot?.RunwayId ?? string.Empty;
+        }
+
+        return _snapshot.Flights.FirstOrDefault(flight => string.Equals(flight.FlightNumber, _dragFlightNumber, StringComparison.OrdinalIgnoreCase))?.RunwayId
+            ?? _snapshot.RunwayId;
+    }
+
+    private int GetRunwayIndex(string? runwayId)
+    {
+        var runways = GetRunwayIds();
+        if (runways.Count == 0)
+        {
+            return 0;
+        }
+
+        var safeRunwayId = string.IsNullOrWhiteSpace(runwayId) ? runways[0] : runwayId;
+        for (var index = 0; index < runways.Count; index++)
+        {
+            if (string.Equals(runways[index], safeRunwayId, StringComparison.OrdinalIgnoreCase))
+            {
+                return index;
+            }
+        }
+
+        return 0;
+    }
+
+    private float GetRunwayRowTop(string? runwayId)
+    {
+        return HeaderHeight + (GetRunwayIndex(runwayId) * RunwayRowHeight);
     }
 
     private BlockHit? FindBlock(Vector2 position)
@@ -1406,7 +1684,7 @@ public partial class SlotBoardControl : Control
             yield break;
         }
 
-        var top = HeaderHeight + RunwayRowHeight;
+        var top = HeaderHeight + RunwayRowsHeight;
         var trayX = 8.0f;
         var waitIndex = 0;
         foreach (var waitingFlight in _snapshot.WaitingFlights.Take(2))
@@ -1424,6 +1702,11 @@ public partial class SlotBoardControl : Control
         for (var index = 0; index < _snapshot.Stands.Count; index++)
         {
             var stand = _snapshot.Stands[index];
+            if (!TryGetStandRowTop(index, out _))
+            {
+                continue;
+            }
+
             var allocations = _snapshot.StandAllocations
                 .Where(allocation => string.Equals(allocation.StandId, stand.StandId, StringComparison.OrdinalIgnoreCase))
                 .OrderBy(allocation => allocation.OccupiedFromTime);
@@ -1491,7 +1774,7 @@ public partial class SlotBoardControl : Control
     private string FormatRowLayout()
     {
         var layout = GetActiveLayout();
-        return $"sizeY={Size.Y:F1},rowH={layout.StandRowHeight:F1},runwayH={layout.RunwayRowHeight:F1},trayH={layout.WaitingTrayHeight:F1}";
+        return $"sizeY={Size.Y:F1},rowH={layout.StandRowHeight:F1},runwayH={layout.RunwayRowHeight:F1},runways={layout.RunwayCount},trayH={layout.WaitingTrayHeight:F1}";
     }
 
     private string FormatStandRows()
@@ -1503,7 +1786,9 @@ public partial class SlotBoardControl : Control
 
         var rows = Enumerable
             .Range(0, _snapshot.Stands.Count)
-            .Select(index => $"{_snapshot.Stands[index].StandId}:{GetStandRowTop(index):F1}");
+            .Select(index => TryGetStandRowTop(index, out var top)
+                ? $"{_snapshot.Stands[index].StandId}:{top:F1}"
+                : $"{_snapshot.Stands[index].StandId}:hidden");
         return $"rowTop=[{string.Join(",", rows)}]";
     }
 
@@ -1634,9 +1919,13 @@ public partial class SlotBoardControl : Control
             return;
         }
 
-        DrawRect(new Rect2(stickyLeft, HeaderHeight, LeftLabelWidth, RunwayRowHeight), new Color("#10192A"));
-        DrawString(ThemeDB.FallbackFont, new Vector2(stickyLeft + 12.0f, HeaderHeight + (RunwayRowHeight * 0.36f)), _snapshot.RunwayId, HorizontalAlignment.Left, LeftLabelWidth - 24.0f, 13, new Color("#C9D4E5"));
-        DrawString(ThemeDB.FallbackFont, new Vector2(stickyLeft + 12.0f, HeaderHeight + (RunwayRowHeight * 0.66f)), "▼ 도착 / ▲ 출발", HorizontalAlignment.Left, LeftLabelWidth - 24.0f, 10, new Color("#7D8EA8"));
+        foreach (var runwayId in GetRunwayIds())
+        {
+            var top = GetRunwayRowTop(runwayId);
+            DrawRect(new Rect2(stickyLeft, top, LeftLabelWidth, RunwayRowHeight), new Color("#10192A"));
+            DrawString(ThemeDB.FallbackFont, new Vector2(stickyLeft + 12.0f, top + (RunwayRowHeight * 0.36f)), runwayId, HorizontalAlignment.Left, LeftLabelWidth - 24.0f, 13, new Color("#C9D4E5"));
+            DrawString(ThemeDB.FallbackFont, new Vector2(stickyLeft + 12.0f, top + (RunwayRowHeight * 0.66f)), "▼ 도착 / ▲ 출발", HorizontalAlignment.Left, LeftLabelWidth - 24.0f, 10, new Color("#7D8EA8"));
+        }
     }
 
     private void DrawStickyWaitingTray(float stickyLeft)
@@ -1646,7 +1935,7 @@ public partial class SlotBoardControl : Control
             return;
         }
 
-        var top = HeaderHeight + RunwayRowHeight;
+        var top = HeaderHeight + RunwayRowsHeight;
         DrawRect(new Rect2(stickyLeft, top, LeftLabelWidth, WaitingTrayHeight), new Color("#10192A"));
         DrawString(ThemeDB.FallbackFont, new Vector2(stickyLeft + 12.0f, top + Math.Min(22.0f, WaitingTrayHeight * 0.48f)), "게이트 대기", HorizontalAlignment.Left, LeftLabelWidth - 24.0f, 12, new Color("#C9D4E5"));
 
@@ -1670,11 +1959,32 @@ public partial class SlotBoardControl : Control
             return;
         }
 
-        for (var index = 0; index < _snapshot.Stands.Count; index++)
+        var rows = BuildVisibleStandRows();
+        for (var rowIndex = 0; rowIndex < rows.Count; rowIndex++)
         {
-            var stand = _snapshot.Stands[index];
-            var top = GetStandRowTop(index);
-            DrawRect(new Rect2(stickyLeft, top, LeftLabelWidth, StandRowHeight), new Color("#10192A"));
+            var row = rows[rowIndex];
+            var top = GetStandRowTopByVisibleRow(rowIndex);
+            DrawRect(new Rect2(stickyLeft, top, LeftLabelWidth, StandRowHeight), row.Kind == StandBoardRowKind.Group ? new Color("#111C2E") : new Color("#10192A"));
+            if (row.Kind == StandBoardRowKind.Group && row.Group is not null)
+            {
+                var summary = BuildStandGroupSummary(row.Group);
+                if (summary.WarningCount > 0)
+                {
+                    DrawRect(new Rect2(stickyLeft, top + 3.0f, 4.0f, StandRowHeight - 6.0f), new Color("#E5A93D"));
+                }
+
+                var icon = _collapsedStandGroupIds.Contains(row.Group.GroupId) ? "▸" : "▾";
+                DrawString(ThemeDB.FallbackFont, new Vector2(stickyLeft + 12.0f, top + 22.0f), $"{icon} {row.Group.Title}", HorizontalAlignment.Left, LeftLabelWidth - 24.0f, 12, new Color("#D6E4F8"));
+                DrawString(ThemeDB.FallbackFont, new Vector2(stickyLeft + 12.0f, top + 39.0f), $"{summary.OccupiedCount}/{summary.TotalCount} 점유", HorizontalAlignment.Left, LeftLabelWidth - 24.0f, 10, new Color("#8FA1BA"));
+                continue;
+            }
+
+            if (!row.StandIndex.HasValue)
+            {
+                continue;
+            }
+
+            var stand = _snapshot.Stands[row.StandIndex.Value];
             var label = stand.StandType switch
             {
                 StandType.ContactDouble => $"GATE {stand.StandId} ⊫ 대형기",
@@ -1693,7 +2003,7 @@ public partial class SlotBoardControl : Control
             return;
         }
 
-        var minimumLayout = BoardLayout.CreateMinimum(_snapshot.Stands.Count);
+        var minimumLayout = BoardLayout.CreateMinimum(GetVisibleStandRowCount(), runwayCount: GetRunwayIds().Count);
         CustomMinimumSize = new Vector2(
             MinimumViewportWidth,
             minimumLayout.ContentHeight);
@@ -1711,8 +2021,10 @@ public partial class SlotBoardControl : Control
             return BoardLayout.CreateMinimum(0);
         }
 
-        var minimumHeight = BoardLayout.CreateMinimum(_snapshot.Stands.Count).ContentHeight;
-        return BoardLayout.Create(Math.Max(Size.Y, minimumHeight), _snapshot.Stands.Count);
+        var runwayCount = GetRunwayIds().Count;
+        var visibleStandRows = GetVisibleStandRowCount();
+        var minimumHeight = BoardLayout.CreateMinimum(visibleStandRows, runwayCount: runwayCount).ContentHeight;
+        return BoardLayout.Create(Math.Max(Size.Y, minimumHeight), visibleStandRows, runwayCount: runwayCount);
     }
 
     private float GetMinuteWidth()
@@ -1749,6 +2061,24 @@ public partial class SlotBoardControl : Control
     private sealed record ChainPoint(TimeSpan Time, Vector2 Position);
 
     private sealed record BlockHit(string FlightNumber, Rect2 Rect, bool IsLocked, DragKind Kind, string Tooltip);
+
+    private sealed record StandBoardRow(StandBoardRowKind Kind, StandGroupDefinition? Group, int? StandIndex)
+    {
+        public static StandBoardRow ForGroup(StandGroupDefinition group) => new(StandBoardRowKind.Group, group, null);
+
+        public static StandBoardRow ForStand(int standIndex) => new(StandBoardRowKind.Stand, null, standIndex);
+    }
+
+    private sealed record StandGroupSummary(int TotalCount, int OccupiedCount, int WarningCount)
+    {
+        public float OccupancyRatio => TotalCount <= 0 ? 0.0f : Math.Clamp((float)OccupiedCount / TotalCount, 0.0f, 1.0f);
+    }
+
+    private enum StandBoardRowKind
+    {
+        Group,
+        Stand,
+    }
 
     private enum BlockPresentation
     {

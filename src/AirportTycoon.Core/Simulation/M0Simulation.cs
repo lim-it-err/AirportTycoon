@@ -22,6 +22,7 @@ public sealed partial class M0Simulation
     private readonly List<FlightRotationState> _rotationStates;
     private readonly List<DiversionRequestState> _diversionStates;
     private readonly RunwaySlotTable _slotTable;
+    private readonly Dictionary<string, RunwaySlotTable> _slotTablesByRunway;
     private readonly Dictionary<string, StandDefinition> _standsById;
     private readonly Dictionary<string, AircraftTypeDefinition> _aircraftTypesById;
     private readonly Queue<BusTripTicket> _busQueue = new();
@@ -54,7 +55,11 @@ public sealed partial class M0Simulation
         _eventSink = eventSink ?? throw new ArgumentNullException(nameof(eventSink));
         _replayCommandSink = replayCommandSink;
         _allowLegacyPostOccupancyStandReassign = allowLegacyPostOccupancyStandReassign;
-        _slotTable = new RunwaySlotTable(scenario.RunwayId, eventSink);
+        _slotTablesByRunway = scenario.Runways.ToDictionary(
+            runwayId => runwayId,
+            runwayId => new RunwaySlotTable(runwayId, eventSink),
+            StringComparer.OrdinalIgnoreCase);
+        _slotTable = _slotTablesByRunway[scenario.RunwayId];
         _standsById = scenario.Stands.ToDictionary(stand => stand.StandId, StringComparer.OrdinalIgnoreCase);
         _aircraftTypesById = scenario.AircraftTypes.ToDictionary(type => type.TypeId, StringComparer.OrdinalIgnoreCase);
         _rotationStates = scenario.Rotations
@@ -167,7 +172,7 @@ public sealed partial class M0Simulation
         state.Status = DiversionRequestStatus.Accepted;
         state.AssignedSlot = assignedSlot.Value;
 
-        EmitSlotAssigned(state.Definition.ArrivalFlightNumber, assignedSlot.Value, RunwayOperationType.Arrival);
+        EmitSlotAssigned(state.Definition.ArrivalFlightNumber, _scenario.RunwayId, assignedSlot.Value, RunwayOperationType.Arrival);
         EmitEvent("DiversionAccepted", new[]
         {
             SimEventField.FromString("requestId", state.Definition.RequestId),
@@ -242,7 +247,8 @@ public sealed partial class M0Simulation
             return new ReassignResult(false, evaluation.RejectionReason, evaluation.AffectedFlights);
         }
 
-        if (!_slotTable.TryReassign(flightNumber, newSlotTime, _clock.CurrentTime, out var rejectionReason))
+        var slotTable = GetSlotTable(rotationState, flightNumber);
+        if (!slotTable.TryReassign(flightNumber, newSlotTime, _clock.CurrentTime, out var rejectionReason))
         {
             return new ReassignResult(false, rejectionReason, evaluation.AffectedFlights);
         }
@@ -256,7 +262,7 @@ public sealed partial class M0Simulation
         EmitEvent("SlotReassigned", new[]
         {
             SimEventField.FromString("flight", flightNumber),
-            SimEventField.FromString("runway", _scenario.RunwayId),
+            SimEventField.FromString("runway", GetRunwayId(rotationState, flightNumber)),
             SimEventField.FromString("slot", newSlotTime.ToString(@"hh\:mm")),
             SimEventField.FromNumber("savedDelayMin", CalculateSavedDelayMinutes(evaluation.AffectedFlights)),
         });
@@ -280,7 +286,7 @@ public sealed partial class M0Simulation
         EmitEvent("SlotReassigned", new[]
         {
             SimEventField.FromString("flight", flightNumber),
-            SimEventField.FromString("runway", _scenario.RunwayId),
+            SimEventField.FromString("runway", GetRunwayId(rotationState, flightNumber)),
             SimEventField.FromString("slot", newSlotTime.ToString(@"hh\:mm")),
             SimEventField.FromString("mode", "DeepCascade"),
             SimEventField.FromNumber("savedDelayMin", CalculateSavedDelayMinutes(evaluation.AffectedFlights)),
@@ -346,10 +352,10 @@ public sealed partial class M0Simulation
 
         var delta = TimeSpan.FromMinutes(deltaMinutes);
         var newArrivalSlot = rotationState.AssignedArrivalSlotTime + delta;
-        var currentDepartureSlot = _slotTable.GetAssignedSlot(rotationState.Plan.DepartureFlightNumber);
+        var currentDepartureSlot = GetAssignedSlot(rotationState, rotationState.Plan.DepartureFlightNumber);
         var newDepartureSlot = currentDepartureSlot!.Value + delta;
 
-        if (!_slotTable.TryReassignPair(
+        if (!GetSlotTable(GetArrivalRunwayId(rotationState)).TryReassignPair(
             rotationState.Plan.ArrivalFlightNumber,
             newArrivalSlot,
             rotationState.Plan.DepartureFlightNumber,
@@ -566,11 +572,11 @@ public sealed partial class M0Simulation
     {
         foreach (var rotation in _rotationStates)
         {
-            AssignSlotOrThrow(rotation.Plan.ArrivalFlightNumber, rotation.Plan.ArrivalSlotTime, RunwayOperationType.Arrival);
+            AssignSlotOrThrow(rotation, rotation.Plan.ArrivalFlightNumber, rotation.Plan.ArrivalSlotTime, RunwayOperationType.Arrival);
 
             if (rotation.Plan.DepartureSlotTime.HasValue)
             {
-                AssignSlotOrThrow(rotation.Plan.DepartureFlightNumber, rotation.Plan.DepartureSlotTime.Value, RunwayOperationType.Departure);
+                AssignSlotOrThrow(rotation, rotation.Plan.DepartureFlightNumber, rotation.Plan.DepartureSlotTime.Value, RunwayOperationType.Departure);
             }
         }
     }
@@ -597,27 +603,28 @@ public sealed partial class M0Simulation
         }
     }
 
-    private void AssignSlotOrThrow(string flightNumber, TimeSpan slotTime, RunwayOperationType operationType)
+    private void AssignSlotOrThrow(FlightRotationState state, string flightNumber, TimeSpan slotTime, RunwayOperationType operationType)
     {
         if (operationType == RunwayOperationType.Departure && IsAfterCurfew(slotTime))
         {
             throw new InvalidOperationException(BuildCurfewRejectionReason());
         }
 
-        if (!_slotTable.TryAssign(flightNumber, slotTime, operationType, _scenario.StartTime, out var rejectionReason))
+        var runwayId = GetRunwayId(state, flightNumber);
+        if (!GetSlotTable(runwayId).TryAssign(flightNumber, slotTime, operationType, _scenario.StartTime, out var rejectionReason))
         {
             throw new InvalidOperationException(rejectionReason);
         }
 
-        EmitSlotAssigned(flightNumber, slotTime, operationType);
+        EmitSlotAssigned(flightNumber, runwayId, slotTime, operationType);
     }
 
-    private void EmitSlotAssigned(string flightNumber, TimeSpan slotTime, RunwayOperationType operationType)
+    private void EmitSlotAssigned(string flightNumber, string runwayId, TimeSpan slotTime, RunwayOperationType operationType)
     {
         EmitEvent("SlotAssigned", new[]
         {
             SimEventField.FromString("flight", flightNumber),
-            SimEventField.FromString("runway", _scenario.RunwayId),
+            SimEventField.FromString("runway", runwayId),
             SimEventField.FromString("slot", slotTime.ToString(@"hh\:mm")),
             SimEventField.FromString("operation", operationType.ToString()),
         });
@@ -816,7 +823,7 @@ public sealed partial class M0Simulation
 
         for (var slot = RoundUpToSlot(earliestTime); slot < fuelDeadline; slot += TimeSpan.FromMinutes(5))
         {
-            if (!occupiedSlots.Contains(slot) && !IsRunwayClosedAt(slot))
+            if (!occupiedSlots.Contains(slot) && !IsRunwayClosedAt(_scenario.RunwayId, slot))
             {
                 return slot;
             }
@@ -878,7 +885,7 @@ public sealed partial class M0Simulation
             keepProcessing = false;
             TryInjectLateInboundDelay(state);
             ProcessPassengerPhaseTransitions(state);
-            var departureSlot = _slotTable.GetAssignedSlot(state.Plan.DepartureFlightNumber);
+            var departureSlot = GetAssignedSlot(state, state.Plan.DepartureFlightNumber);
 
             switch (state.Phase)
             {
@@ -890,7 +897,7 @@ public sealed partial class M0Simulation
                         {
                             SimEventField.FromString("flight", state.Plan.ArrivalFlightNumber),
                             SimEventField.FromString("aircraft", state.Plan.AircraftId),
-                            SimEventField.FromString("runway", _scenario.RunwayId),
+                            SimEventField.FromString("runway", GetArrivalRunwayId(state)),
                             SimEventField.FromString("slot", state.AssignedArrivalSlotTime.ToString(@"hh\:mm")),
                             SimEventField.FromNumber("delayMin", state.CurrentArrivalDelayMinutes),
                         });
@@ -980,7 +987,7 @@ public sealed partial class M0Simulation
                         return;
                     }
 
-                    if (IsRunwayClosedAt(_clock.CurrentTime))
+                    if (IsRunwayClosedAt(GetDepartureRunwayId(state), _clock.CurrentTime))
                     {
                         EmitDepartureClosureHold(state);
                         return;
@@ -999,7 +1006,7 @@ public sealed partial class M0Simulation
                             SimEventField.FromString("aircraft", state.Plan.AircraftId),
                             SimEventField.FromString("aircraftType", state.Plan.AircraftTypeId ?? string.Empty),
                             SimEventField.FromString("sizeClass", GetAircraftSizeClass(state)),
-                            SimEventField.FromString("runway", _scenario.RunwayId),
+                            SimEventField.FromString("runway", GetDepartureRunwayId(state)),
                             SimEventField.FromString("slot", departureSlot.Value.ToString(@"hh\:mm")),
                         });
 
@@ -1044,18 +1051,19 @@ public sealed partial class M0Simulation
     {
         foreach (var profile in _scenario.RunwayCapacityProfiles)
         {
+            var runwayId = ResolveProfileRunwayId(profile);
             var forecastTime = profile.StartTime - TimeSpan.FromMinutes(profile.ForecastLeadMinutes);
             if (_clock.CurrentTime >= forecastTime && _clock.CurrentTime < profile.StartTime && _capacityForecastEmitted.Add(profile))
             {
                 EmitEvent("CapacityForecast", new[]
                 {
                     SimEventField.FromString("level", "WARN"),
-                    SimEventField.FromString("runway", _scenario.RunwayId),
+                    SimEventField.FromString("runway", runwayId),
                     SimEventField.FromString("start", profile.StartTime.ToString(@"hh\:mm")),
                     SimEventField.FromString("end", profile.EndTime.ToString(@"hh\:mm")),
                     SimEventField.FromNumber("capacityPerHour", profile.CapacityPerHour),
                     SimEventField.FromString("reason", profile.Reason),
-                    SimEventField.FromNumber("predictedDemand", CountAssignedSlots(profile.StartTime, profile.EndTime)),
+                    SimEventField.FromNumber("predictedDemand", CountAssignedSlots(runwayId, profile.StartTime, profile.EndTime)),
                 });
             }
 
@@ -1063,7 +1071,7 @@ public sealed partial class M0Simulation
             {
                 EmitEvent("RunwayCapacityChanged", new[]
                 {
-                    SimEventField.FromString("runway", _scenario.RunwayId),
+                    SimEventField.FromString("runway", runwayId),
                     SimEventField.FromString("start", profile.StartTime.ToString(@"hh\:mm")),
                     SimEventField.FromString("end", profile.EndTime.ToString(@"hh\:mm")),
                     SimEventField.FromNumber("capacityPerHour", profile.CapacityPerHour),
@@ -1077,11 +1085,12 @@ public sealed partial class M0Simulation
     {
         foreach (var closure in _scenario.RunwayClosures)
         {
+            var runwayId = ResolveClosureRunwayId(closure);
             if (_clock.CurrentTime >= closure.StartTime && _clock.CurrentTime < closure.EndTime && _closureStartedEmitted.Add(closure))
             {
                 EmitEvent("RunwayClosed", new[]
                 {
-                    SimEventField.FromString("runway", _scenario.RunwayId),
+                    SimEventField.FromString("runway", runwayId),
                     SimEventField.FromString("start", closure.StartTime.ToString(@"hh\:mm")),
                     SimEventField.FromString("end", closure.EndTime.ToString(@"hh\:mm")),
                     SimEventField.FromString("reason", closure.Reason),
@@ -1099,7 +1108,7 @@ public sealed partial class M0Simulation
                 {
                     EmitEvent("RunwayReopened", new[]
                     {
-                        SimEventField.FromString("runway", _scenario.RunwayId),
+                        SimEventField.FromString("runway", runwayId),
                         SimEventField.FromString("closedFrom", closure.StartTime.ToString(@"hh\:mm")),
                         SimEventField.FromString("closedUntil", closure.EndTime.ToString(@"hh\:mm")),
                         SimEventField.FromString("reason", closure.Reason),
@@ -1149,8 +1158,14 @@ public sealed partial class M0Simulation
 
     private void ApplyRunwayClosure(RunwayClosureWindow closure)
     {
+        var runwayId = ResolveClosureRunwayId(closure);
         foreach (var state in _rotationStates.Where(state => state.Phase == FlightPhase.Scheduled))
         {
+            if (!string.Equals(GetArrivalRunwayId(state), runwayId, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
             if (state.ActualArrivalTime < closure.StartTime || state.ActualArrivalTime > closure.EndTime)
             {
                 continue;
@@ -1238,11 +1253,12 @@ public sealed partial class M0Simulation
 
     private void EmitRecoveryWave(RunwayClosureWindow closure)
     {
+        var runwayId = ResolveClosureRunwayId(closure);
         var affected = _rotationStates
             .SelectMany(state => new[]
             {
-                new { Flight = state.Plan.ArrivalFlightNumber, Slot = state.AssignedArrivalSlotTime, IsAffected = state.Phase != FlightPhase.Diverted && state.ActualArrivalTime >= closure.EndTime && state.CurrentArrivalDelayMinutes > 0 },
-                new { Flight = state.Plan.DepartureFlightNumber, Slot = _slotTable.GetAssignedSlot(state.Plan.DepartureFlightNumber) ?? state.Plan.DepartureSlotTime ?? state.AssignedArrivalSlotTime, IsAffected = state.Phase != FlightPhase.Departed && state.Phase != FlightPhase.Diverted && (_slotTable.GetAssignedSlot(state.Plan.DepartureFlightNumber) ?? state.Plan.DepartureSlotTime ?? TimeSpan.MaxValue) <= closure.EndTime },
+                new { Flight = state.Plan.ArrivalFlightNumber, Slot = state.AssignedArrivalSlotTime, IsAffected = string.Equals(GetArrivalRunwayId(state), runwayId, StringComparison.OrdinalIgnoreCase) && state.Phase != FlightPhase.Diverted && state.ActualArrivalTime >= closure.EndTime && state.CurrentArrivalDelayMinutes > 0 },
+                new { Flight = state.Plan.DepartureFlightNumber, Slot = GetAssignedSlot(state, state.Plan.DepartureFlightNumber) ?? state.Plan.DepartureSlotTime ?? state.AssignedArrivalSlotTime, IsAffected = string.Equals(GetDepartureRunwayId(state), runwayId, StringComparison.OrdinalIgnoreCase) && state.Phase != FlightPhase.Departed && state.Phase != FlightPhase.Diverted && (GetAssignedSlot(state, state.Plan.DepartureFlightNumber) ?? state.Plan.DepartureSlotTime ?? TimeSpan.MaxValue) <= closure.EndTime },
             })
             .Where(item => item.IsAffected)
             .OrderBy(item => item.Slot)
@@ -1254,7 +1270,7 @@ public sealed partial class M0Simulation
 
         EmitEvent("RecoveryWave", new[]
         {
-            SimEventField.FromString("runway", _scenario.RunwayId),
+            SimEventField.FromString("runway", runwayId),
             SimEventField.FromNumber("affectedFlights", affected.Length),
             SimEventField.FromString("firstFlight", affected[0].Flight),
             SimEventField.FromString("reason", closure.Reason),
@@ -1372,11 +1388,12 @@ public sealed partial class M0Simulation
 
     private void EmitReassignmentRejected(string flightNumber, TimeSpan slotTime, string rejectionReason)
     {
+        var state = FindRotationState(flightNumber);
         EmitEvent("SlotAssignmentRejected", new[]
         {
             SimEventField.FromString("level", "ERROR"),
             SimEventField.FromString("flight", flightNumber),
-            SimEventField.FromString("runway", _scenario.RunwayId),
+            SimEventField.FromString("runway", GetRunwayId(state, flightNumber)),
             SimEventField.FromString("slot", slotTime.ToString(@"hh\:mm")),
             SimEventField.FromString("reason", rejectionReason),
         });
@@ -1457,6 +1474,53 @@ public sealed partial class M0Simulation
         return string.Equals(state.Plan.ArrivalFlightNumber, flightNumber, StringComparison.OrdinalIgnoreCase);
     }
 
+    private string GetArrivalRunwayId(FlightRotationState state)
+    {
+        return state.Plan.ArrivalRunwayId ?? state.Plan.RunwayId ?? _scenario.RunwayId;
+    }
+
+    private string GetDepartureRunwayId(FlightRotationState state)
+    {
+        return state.Plan.DepartureRunwayId ?? state.Plan.RunwayId ?? _scenario.RunwayId;
+    }
+
+    private string GetRunwayId(FlightRotationState state, string flightNumber)
+    {
+        return IsArrivalFlight(state, flightNumber)
+            ? GetArrivalRunwayId(state)
+            : GetDepartureRunwayId(state);
+    }
+
+    private string ResolveProfileRunwayId(RunwayCapacityProfile profile)
+    {
+        return profile.RunwayId ?? _scenario.RunwayId;
+    }
+
+    private string ResolveClosureRunwayId(RunwayClosureWindow closure)
+    {
+        return closure.RunwayId ?? _scenario.RunwayId;
+    }
+
+    private RunwaySlotTable GetSlotTable(string runwayId)
+    {
+        if (!_slotTablesByRunway.TryGetValue(runwayId, out var table))
+        {
+            throw new InvalidOperationException($"알 수 없는 활주로입니다: {runwayId}");
+        }
+
+        return table;
+    }
+
+    private RunwaySlotTable GetSlotTable(FlightRotationState state, string flightNumber)
+    {
+        return GetSlotTable(GetRunwayId(state, flightNumber));
+    }
+
+    private TimeSpan? GetAssignedSlot(FlightRotationState state, string flightNumber)
+    {
+        return GetSlotTable(state, flightNumber).GetAssignedSlot(flightNumber);
+    }
+
     private ReassignmentEvaluation EvaluateReassignment(FlightRotationState state, string flightNumber, TimeSpan newSlotTime)
     {
         var affectedFlights = BuildAffectedFlights(state, flightNumber, newSlotTime);
@@ -1475,7 +1539,7 @@ public sealed partial class M0Simulation
             return new ReassignmentEvaluation(false, BuildCurfewRejectionReason(), affectedFlights);
         }
 
-        if (!_slotTable.CanReassign(flightNumber, newSlotTime, out var rejectionReason))
+        if (!GetSlotTable(state, flightNumber).CanReassign(flightNumber, newSlotTime, out var rejectionReason))
         {
             return new ReassignmentEvaluation(false, rejectionReason, affectedFlights);
         }
@@ -1489,7 +1553,7 @@ public sealed partial class M0Simulation
             }
 
             var projectedReady = newSlotTime + TimeSpan.FromMinutes(state.CurrentArrivalDelayMinutes + GetProjectedTurnaroundPenaltyMinutes(state) + state.Plan.MinimumTurnaroundMinutes);
-            var departureSlot = _slotTable.GetAssignedSlot(state.Plan.DepartureFlightNumber);
+            var departureSlot = GetAssignedSlot(state, state.Plan.DepartureFlightNumber);
             if (departureSlot.HasValue && departureSlot.Value < projectedReady)
             {
                 return new ReassignmentEvaluation(false, "기체 연결 턴어라운드 최소 시간 위반입니다.", affectedFlights);
@@ -1526,7 +1590,7 @@ public sealed partial class M0Simulation
             return new ReassignmentEvaluation(false, "이미 착륙한 로테이션은 시프트할 수 없습니다.", affectedFlights);
         }
 
-        var currentDepartureSlot = _slotTable.GetAssignedSlot(state.Plan.DepartureFlightNumber);
+        var currentDepartureSlot = GetAssignedSlot(state, state.Plan.DepartureFlightNumber);
         if (!currentDepartureSlot.HasValue)
         {
             return new ReassignmentEvaluation(false, "출발 슬롯이 없는 로테이션은 시프트할 수 없습니다.", affectedFlights);
@@ -1556,7 +1620,7 @@ public sealed partial class M0Simulation
             return new ReassignmentEvaluation(false, "도착 슬롯은 현재 시각 또는 실제 ETA보다 앞당길 수 없습니다.", affectedFlights);
         }
 
-        if (!_slotTable.CanReassignPair(
+        if (!GetSlotTable(GetArrivalRunwayId(state)).CanReassignPair(
             state.Plan.ArrivalFlightNumber,
             newArrivalSlot,
             state.Plan.DepartureFlightNumber,
@@ -1577,7 +1641,7 @@ public sealed partial class M0Simulation
     private IReadOnlyList<ReassignAffectedFlight> BuildAffectedFlights(FlightRotationState state, string flightNumber, TimeSpan newSlotTime)
     {
         var currentArrivalDelay = state.CurrentArrivalDelayMinutes;
-        var currentDepartureSlot = _slotTable.GetAssignedSlot(state.Plan.DepartureFlightNumber);
+        var currentDepartureSlot = GetAssignedSlot(state, state.Plan.DepartureFlightNumber);
         var currentDepartureDelay = CalculateDepartureDelayMinutes(GetOperationalReadyForDepartureTime(state), currentDepartureSlot);
 
         var previewArrivalSlot = state.AssignedArrivalSlotTime;
@@ -1616,7 +1680,7 @@ public sealed partial class M0Simulation
 
     private IReadOnlyList<ReassignAffectedFlight> BuildShiftAffectedFlights(FlightRotationState state, int deltaMinutes)
     {
-        var currentDepartureSlot = _slotTable.GetAssignedSlot(state.Plan.DepartureFlightNumber);
+        var currentDepartureSlot = GetAssignedSlot(state, state.Plan.DepartureFlightNumber);
         var currentDepartureDelay = CalculateDepartureDelayMinutes(GetOperationalReadyForDepartureTime(state), currentDepartureSlot);
         var delta = TimeSpan.FromMinutes(deltaMinutes);
         var previewArrivalSlot = state.AssignedArrivalSlotTime + delta;
@@ -1679,6 +1743,16 @@ public sealed partial class M0Simulation
             return DeepReassignmentEvaluation.Rejected("복구 큐에 중복 항공편이 있습니다.", Array.Empty<ReassignAffectedFlight>());
         }
 
+        var runwayIds = orderedDepartureFlights
+            .Select(flight => GetRunwayId(FindRotationState(flight), flight))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        if (runwayIds.Length > 1)
+        {
+            return DeepReassignmentEvaluation.Rejected("복구 큐는 같은 활주로 출발편만 한 번에 확정할 수 있습니다.", Array.Empty<ReassignAffectedFlight>());
+        }
+
+        var runwayId = runwayIds.Length == 0 ? _scenario.RunwayId : runwayIds[0];
         var reservedSlots = new HashSet<TimeSpan>();
         var seedMoves = new List<SlotMove>(orderedDepartureFlights.Count);
         foreach (var flightNumber in orderedDepartureFlights)
@@ -1695,7 +1769,7 @@ public sealed partial class M0Simulation
             }
 
             var earliestSlot = RoundUpToSlot(Max(_clock.CurrentTime + TimeSpan.FromMinutes(5), GetOperationalReadyForDepartureTime(state)));
-            if (!TryFindNextRecoverySlot(earliestSlot, queueFlightSet, reservedSlots, out var assignedSlot))
+            if (!TryFindNextRecoverySlot(runwayId, earliestSlot, queueFlightSet, reservedSlots, out var assignedSlot))
             {
                 return DeepReassignmentEvaluation.Rejected("복구 큐를 배정할 남은 슬롯이 없습니다.", Array.Empty<ReassignAffectedFlight>());
             }
@@ -1707,17 +1781,17 @@ public sealed partial class M0Simulation
         return BuildDeepEvaluation(seedMoves, orderedDepartureFlights);
     }
 
-    private bool TryFindNextRecoverySlot(TimeSpan earliestSlot, ISet<string> queueFlights, ISet<TimeSpan> reservedSlots, out TimeSpan assignedSlot)
+    private bool TryFindNextRecoverySlot(string runwayId, TimeSpan earliestSlot, ISet<string> queueFlights, ISet<TimeSpan> reservedSlots, out TimeSpan assignedSlot)
     {
         var latestSlot = _scenario.CurfewTime ?? _scenario.EndTime;
         for (var slot = earliestSlot; slot <= latestSlot; slot += TimeSpan.FromMinutes(5))
         {
-            if (reservedSlots.Contains(slot) || IsRunwayClosedAt(slot))
+            if (reservedSlots.Contains(slot) || IsRunwayClosedAt(runwayId, slot))
             {
                 continue;
             }
 
-            var occupyingAssignment = _slotTable.GetAllAssignments().FirstOrDefault(assignment => assignment.SlotTime == slot);
+            var occupyingAssignment = GetSlotTable(runwayId).GetAllAssignments().FirstOrDefault(assignment => assignment.SlotTime == slot);
             if (occupyingAssignment is not null && !queueFlights.Contains(occupyingAssignment.FlightNumber))
             {
                 continue;
@@ -1804,7 +1878,7 @@ public sealed partial class M0Simulation
             return DeepReassignmentEvaluation.Rejected("이미 착륙한 로테이션은 시프트할 수 없습니다.", affectedFlights);
         }
 
-        var currentDepartureSlot = _slotTable.GetAssignedSlot(state.Plan.DepartureFlightNumber);
+        var currentDepartureSlot = GetAssignedSlot(state, state.Plan.DepartureFlightNumber);
         if (!currentDepartureSlot.HasValue)
         {
             return DeepReassignmentEvaluation.Rejected("출발 슬롯이 없는 로테이션은 시프트할 수 없습니다.", affectedFlights);
@@ -1841,7 +1915,17 @@ public sealed partial class M0Simulation
     private DeepReassignmentEvaluation BuildDeepEvaluation(IReadOnlyList<SlotMove> seedMoves, IEnumerable<string> primaryFlights)
     {
         var primaryFlightSet = new HashSet<string>(primaryFlights, StringComparer.OrdinalIgnoreCase);
-        var originalSlotTimes = _slotTable.GetAllAssignments()
+        var seedRunways = seedMoves
+            .Select(move => GetRunwayId(FindRotationState(move.FlightNumber), move.FlightNumber))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        if (seedRunways.Length > 1)
+        {
+            return DeepReassignmentEvaluation.Rejected("활주로 간 슬롯 이동은 0.7 후속 범위입니다.", Array.Empty<ReassignAffectedFlight>());
+        }
+
+        var runwayId = seedRunways.Length == 0 ? _scenario.RunwayId : seedRunways[0];
+        var originalSlotTimes = GetSlotTable(runwayId).GetAllAssignments()
             .ToDictionary(assignment => assignment.FlightNumber, assignment => assignment.SlotTime, StringComparer.OrdinalIgnoreCase);
         var finalSlotTimes = originalSlotTimes
             .ToDictionary(item => item.Key, item => (TimeSpan?)item.Value, StringComparer.OrdinalIgnoreCase);
@@ -1994,7 +2078,7 @@ public sealed partial class M0Simulation
                 var arrivalActual = arrivalSlot + TimeSpan.FromMinutes(state.CurrentArrivalDelayMinutes);
                 if (previousState is not null && previousDepartureImpact is not null)
                 {
-                    var previousDepartureSlot = _slotTable.GetAssignedSlot(previousState.Plan.DepartureFlightNumber) ?? previousState.Plan.DepartureSlotTime;
+                    var previousDepartureSlot = GetAssignedSlot(previousState, previousState.Plan.DepartureFlightNumber) ?? previousState.Plan.DepartureSlotTime;
                     if (previousDepartureSlot.HasValue)
                     {
                         var plannedAirborneGap = state.Plan.ArrivalSlotTime - previousDepartureSlot.Value;
@@ -2045,9 +2129,15 @@ public sealed partial class M0Simulation
             state => state.CurrentArrivalDelayMinutes,
             StringComparer.OrdinalIgnoreCase);
 
-        if (!_slotTable.TryReassignMany(changedSlotTimes, _clock.CurrentTime, out var rejectionReason))
+        foreach (var runwayGroup in changedSlotTimes.GroupBy(
+                     item => GetRunwayId(FindRotationState(item.Key), item.Key),
+                     StringComparer.OrdinalIgnoreCase))
         {
-            throw new InvalidOperationException(rejectionReason);
+            var runwaySlotTimes = runwayGroup.ToDictionary(item => item.Key, item => item.Value, StringComparer.OrdinalIgnoreCase);
+            if (!GetSlotTable(runwayGroup.Key).TryReassignMany(runwaySlotTimes, _clock.CurrentTime, out var rejectionReason))
+            {
+                throw new InvalidOperationException(rejectionReason);
+            }
         }
 
         foreach (var state in _rotationStates)
@@ -2087,7 +2177,7 @@ public sealed partial class M0Simulation
             EmitEvent("SlotCascadeShifted", new[]
             {
                 SimEventField.FromString("flight", item.Key),
-                SimEventField.FromString("runway", _scenario.RunwayId),
+                SimEventField.FromString("runway", GetRunwayId(FindRotationState(item.Key), item.Key)),
                 SimEventField.FromString("fromSlot", evaluation.OriginalSlotTimesByFlight[item.Key].ToString(@"hh\:mm")),
                 SimEventField.FromString("toSlot", item.Value.ToString(@"hh\:mm")),
                 SimEventField.FromString("reason", "DeepPreviewCascade"),
@@ -2097,7 +2187,7 @@ public sealed partial class M0Simulation
 
     private void RefreshPredictedTurnaroundWarning(FlightRotationState state)
     {
-        var departureSlot = _slotTable.GetAssignedSlot(state.Plan.DepartureFlightNumber);
+        var departureSlot = GetAssignedSlot(state, state.Plan.DepartureFlightNumber);
         if (!departureSlot.HasValue || departureSlot.Value >= GetOperationalReadyForDepartureTime(state))
         {
             if (state.TurnaroundWarningEmitted)
@@ -2172,12 +2262,20 @@ public sealed partial class M0Simulation
 
     private bool IsRunwayClosedAt(TimeSpan time)
     {
-        return _scenario.RunwayClosures.Any(closure => time >= closure.StartTime && time < closure.EndTime);
+        return IsRunwayClosedAt(_scenario.RunwayId, time);
     }
 
-    private int CountAssignedSlots(TimeSpan startTime, TimeSpan endTime)
+    private bool IsRunwayClosedAt(string runwayId, TimeSpan time)
     {
-        return _slotTable.GetAllAssignments().Count(assignment => assignment.SlotTime >= startTime && assignment.SlotTime < endTime);
+        return _scenario.RunwayClosures.Any(closure =>
+            string.Equals(ResolveClosureRunwayId(closure), runwayId, StringComparison.OrdinalIgnoreCase) &&
+            time >= closure.StartTime &&
+            time < closure.EndTime);
+    }
+
+    private int CountAssignedSlots(string runwayId, TimeSpan startTime, TimeSpan endTime)
+    {
+        return GetSlotTable(runwayId).GetAllAssignments().Count(assignment => assignment.SlotTime >= startTime && assignment.SlotTime < endTime);
     }
 
     private static string ExtractFlightPrefix(string flightNumber)
@@ -2284,7 +2382,7 @@ public sealed partial class M0Simulation
 
     private void TryEmitPredictedTurnaroundWarning(FlightRotationState state)
     {
-        var departureSlot = _slotTable.GetAssignedSlot(state.Plan.DepartureFlightNumber);
+        var departureSlot = GetAssignedSlot(state, state.Plan.DepartureFlightNumber);
         if (state.TurnaroundWarningEmitted || !departureSlot.HasValue || departureSlot.Value >= GetOperationalReadyForDepartureTime(state))
         {
             return;
@@ -2739,7 +2837,7 @@ public sealed partial class M0Simulation
     private TimeSpan GetDisplayedStandEndTime(FlightRotationState state, int penaltyMinutes)
     {
         var readyAt = GetOperationalReadyForDepartureTime(state);
-        var departureSlot = _slotTable.GetAssignedSlot(state.Plan.DepartureFlightNumber) ?? state.Plan.DepartureSlotTime;
+        var departureSlot = GetAssignedSlot(state, state.Plan.DepartureFlightNumber) ?? state.Plan.DepartureSlotTime;
         if (!departureSlot.HasValue)
         {
             return readyAt;
@@ -3204,7 +3302,7 @@ public sealed partial class M0Simulation
             return;
         }
 
-        var departureSlot = _slotTable.GetAssignedSlot(state.Plan.DepartureFlightNumber);
+        var departureSlot = GetAssignedSlot(state, state.Plan.DepartureFlightNumber);
         var departureDelayMinutes = departureSlot.HasValue
             ? CalculateDepartureDelayMinutes(GetOperationalReadyForDepartureTime(state), departureSlot)
             : 0;

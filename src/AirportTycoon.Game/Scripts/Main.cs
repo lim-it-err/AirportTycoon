@@ -1556,6 +1556,7 @@ public partial class Main : Control
             }
 
             _slotBoard.SetContractRotationIds(BuildActiveContractRotationIds());
+            ApplyStandGroupsToBoard();
             _slotBoard.SetBoardState(_boardSnapshot, _selectedFlightNumber, _dragFlightNumber, _dragSlotTime, _dragStandId, _dragRejectionReason, _slotPreviews, _standPreviews);
             RefreshBoardScrollRange();
             _towerView.SetTowerState(_towerLayout, _towerTracker?.BuildViewState(), _boardSnapshot, _selectedFlightNumber);
@@ -1581,7 +1582,18 @@ public partial class Main : Control
         }
 
         _slotBoard.SetContractRotationIds(BuildActiveContractRotationIds());
+        ApplyStandGroupsToBoard();
         _slotBoard.SetBoardState(_boardSnapshot, _selectedFlightNumber, _dragFlightNumber, _dragSlotTime, _dragStandId, _dragRejectionReason, _slotPreviews, _standPreviews);
+    }
+
+    private void ApplyStandGroupsToBoard()
+    {
+        _slotBoard.SetStandGroups(_towerLayout?.StandGroups);
+        var collapsedGroups = ParseCaptureList(System.Environment.GetEnvironmentVariable("AIRPORTTYCOON_CAPTURE_COLLAPSED_STAND_GROUPS"));
+        if (collapsedGroups.Count > 0)
+        {
+            _slotBoard.SetCollapsedStandGroups(collapsedGroups);
+        }
     }
 
     private void RefreshDiversionPanel()
@@ -2873,6 +2885,19 @@ public partial class Main : Control
     private static int ParseCaptureMinutes(string? value)
     {
         return int.TryParse(value, out var minutes) ? Math.Max(0, minutes) : 0;
+    }
+
+    private static IReadOnlyList<string> ParseCaptureList(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return Array.Empty<string>();
+        }
+
+        return value
+            .Split(new[] { ',', ';', '|' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(item => !string.IsNullOrWhiteSpace(item))
+            .ToArray();
     }
 
     private static ToastContent BuildEventToastContent(SimEventRecord record, string level)

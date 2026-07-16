@@ -2,7 +2,7 @@ namespace AirportTycoon.Core.Simulation;
 
 public sealed class RunwayClosureWindow
 {
-    public RunwayClosureWindow(TimeSpan startTime, TimeSpan endTime, string reason = "RunwayClosed", int diversionAfterMinutes = 45)
+    public RunwayClosureWindow(TimeSpan startTime, TimeSpan endTime, string reason = "RunwayClosed", int diversionAfterMinutes = 45, string? runwayId = null)
     {
         if (endTime <= startTime)
         {
@@ -18,6 +18,7 @@ public sealed class RunwayClosureWindow
         EndTime = endTime;
         Reason = string.IsNullOrWhiteSpace(reason) ? "RunwayClosed" : reason;
         DiversionAfterMinutes = diversionAfterMinutes;
+        RunwayId = string.IsNullOrWhiteSpace(runwayId) ? null : runwayId.Trim();
     }
 
     public TimeSpan StartTime { get; }
@@ -27,4 +28,6 @@ public sealed class RunwayClosureWindow
     public string Reason { get; }
 
     public int DiversionAfterMinutes { get; }
+
+    public string? RunwayId { get; }
 }

@@ -38,7 +38,10 @@ public static class ReplayScenarioLoader
                 rotation.LoadFactor ?? 0.85d,
                 rotation.AircraftType,
                 ResolveRecoveryProfile(rotation),
-                rotation.HoldingBudgetMinutes ?? 35)),
+                rotation.HoldingBudgetMinutes ?? 35,
+                rotation.RunwayId,
+                rotation.ArrivalRunwayId,
+                rotation.DepartureRunwayId)),
             dto.Stands.Select(stand => new StandDefinition(stand.StandId, ParseStandType(stand.Type))),
             aircraftTypes.Values,
             dto.BusFleet is null ? null : new BusFleetDefinition(dto.BusFleet.Count, dto.BusFleet.RoundTripMinutes),
@@ -47,12 +50,14 @@ public static class ReplayScenarioLoader
                 ParseTime(profile.EndTime),
                 profile.CapacityPerHour,
                 profile.ForecastLeadMinutes,
-                profile.Reason)),
+                profile.Reason,
+                profile.RunwayId)),
             dto.RunwayClosures.Select(closure => new RunwayClosureWindow(
                 ParseTime(closure.StartTime),
                 ParseTime(closure.EndTime),
                 closure.Reason,
-                closure.DiversionAfterMinutes)),
+                closure.DiversionAfterMinutes,
+                closure.RunwayId)),
             dto.GroundStops.Select(stop => new GroundStopWindow(
                 ParseTime(stop.StartTime),
                 ParseTime(stop.EndTime),
@@ -68,7 +73,8 @@ public static class ReplayScenarioLoader
                 ParseTime(request.FuelDeadline),
                 request.ArrivalFlightNumber,
                 request.AircraftId)),
-            ResolveCurfewTime(dto));
+            ResolveCurfewTime(dto),
+            ResolveRunways(dto));
     }
 
     private static void ValidateDto(ScenarioDto dto, string scenarioPath, IReadOnlyDictionary<string, AircraftTypeDefinition> aircraftTypes)
@@ -91,6 +97,17 @@ public static class ReplayScenarioLoader
         {
             throw new InvalidOperationException($"시나리오 검증 실패({scenarioPath}): 존재하지 않는 활주로 참조입니다: {dto.RunwayId}");
         }
+
+        var scenarioRunways = ResolveRunways(dto).ToArray();
+        foreach (var runwayId in scenarioRunways)
+        {
+            if (!knownRunways.Contains(runwayId))
+            {
+                throw new InvalidOperationException($"시나리오 검증 실패({scenarioPath}): 존재하지 않는 활주로 참조입니다: {runwayId}");
+            }
+        }
+
+        var scenarioRunwaySet = new HashSet<string>(scenarioRunways, StringComparer.OrdinalIgnoreCase);
 
         var startTime = ParseTime(dto.StartTime);
         var endTime = ParseTime(dto.EndTime);
@@ -152,6 +169,10 @@ public static class ReplayScenarioLoader
                 throw new InvalidOperationException($"시나리오 검증 실패({scenarioPath}): holdingBudgetMinutes 는 0 이상이어야 합니다: {rotation.RotationId}");
             }
 
+            ValidateScenarioRunwayReference(scenarioPath, scenarioRunwaySet, rotation.RunwayId, $"rotation {rotation.RotationId}.runwayId");
+            ValidateScenarioRunwayReference(scenarioPath, scenarioRunwaySet, rotation.ArrivalRunwayId, $"rotation {rotation.RotationId}.arrivalRunwayId");
+            ValidateScenarioRunwayReference(scenarioPath, scenarioRunwaySet, rotation.DepartureRunwayId, $"rotation {rotation.RotationId}.departureRunwayId");
+
             if (!seenRotationIds.Add(rotation.RotationId))
             {
                 throw new InvalidOperationException($"시나리오 검증 실패({scenarioPath}): 중복 rotationId 입니다: {rotation.RotationId}");
@@ -198,12 +219,14 @@ public static class ReplayScenarioLoader
 
         foreach (var profile in dto.RunwayCapacityProfiles)
         {
-            _ = new RunwayCapacityProfile(ParseTime(profile.StartTime), ParseTime(profile.EndTime), profile.CapacityPerHour, profile.ForecastLeadMinutes, profile.Reason);
+            ValidateScenarioRunwayReference(scenarioPath, scenarioRunwaySet, profile.RunwayId, "runwayCapacityProfiles[].runwayId");
+            _ = new RunwayCapacityProfile(ParseTime(profile.StartTime), ParseTime(profile.EndTime), profile.CapacityPerHour, profile.ForecastLeadMinutes, profile.Reason, profile.RunwayId);
         }
 
         foreach (var closure in dto.RunwayClosures)
         {
-            _ = new RunwayClosureWindow(ParseTime(closure.StartTime), ParseTime(closure.EndTime), closure.Reason, closure.DiversionAfterMinutes);
+            ValidateScenarioRunwayReference(scenarioPath, scenarioRunwaySet, closure.RunwayId, "runwayClosures[].runwayId");
+            _ = new RunwayClosureWindow(ParseTime(closure.StartTime), ParseTime(closure.EndTime), closure.Reason, closure.DiversionAfterMinutes, closure.RunwayId);
         }
 
         foreach (var stop in dto.GroundStops)
@@ -371,11 +394,44 @@ public static class ReplayScenarioLoader
             : null;
     }
 
+    private static IReadOnlyList<string> ResolveRunways(ScenarioDto dto)
+    {
+        var runways = dto.Runways
+            .Where(runwayId => !string.IsNullOrWhiteSpace(runwayId))
+            .Select(runwayId => runwayId.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        if (runways.Length == 0)
+        {
+            return new[] { dto.RunwayId };
+        }
+
+        return runways.Contains(dto.RunwayId, StringComparer.OrdinalIgnoreCase)
+            ? runways
+            : new[] { dto.RunwayId }.Concat(runways).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
+    private static void ValidateScenarioRunwayReference(string scenarioPath, ISet<string> scenarioRunways, string? runwayId, string fieldName)
+    {
+        if (string.IsNullOrWhiteSpace(runwayId))
+        {
+            return;
+        }
+
+        if (!scenarioRunways.Contains(runwayId))
+        {
+            throw new InvalidOperationException($"시나리오 검증 실패({scenarioPath}): {fieldName} 가 runways[]에 없는 활주로를 참조합니다: {runwayId}");
+        }
+    }
+
     private sealed class ScenarioDto
     {
         public string ScenarioId { get; set; } = string.Empty;
 
         public string RunwayId { get; set; } = string.Empty;
+
+        public List<string> Runways { get; set; } = new();
 
         public string StartTime { get; set; } = string.Empty;
 
@@ -445,6 +501,12 @@ public static class ReplayScenarioLoader
         public string? RecoveryProfile { get; set; }
 
         public int? HoldingBudgetMinutes { get; set; }
+
+        public string? RunwayId { get; set; }
+
+        public string? ArrivalRunwayId { get; set; }
+
+        public string? DepartureRunwayId { get; set; }
     }
 
     private sealed class RunwayCapacityProfileDto
@@ -458,6 +520,8 @@ public static class ReplayScenarioLoader
         public int ForecastLeadMinutes { get; set; } = 30;
 
         public string Reason { get; set; } = "Weather";
+
+        public string? RunwayId { get; set; }
     }
 
     private sealed class RunwayClosureDto
@@ -469,6 +533,8 @@ public static class ReplayScenarioLoader
         public string Reason { get; set; } = "RunwayClosed";
 
         public int DiversionAfterMinutes { get; set; } = 45;
+
+        public string? RunwayId { get; set; }
     }
 
     private sealed class GroundStopDto

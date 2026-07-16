@@ -15,7 +15,8 @@ public sealed class AirportScenario
         IEnumerable<RunwayClosureWindow>? runwayClosures = null,
         IEnumerable<GroundStopWindow>? groundStops = null,
         IEnumerable<DiversionRequestDefinition>? diversionRequests = null,
-        TimeSpan? curfewTime = null)
+        TimeSpan? curfewTime = null,
+        IEnumerable<string>? runways = null)
     {
         if (string.IsNullOrWhiteSpace(scenarioId))
         {
@@ -37,8 +38,24 @@ public sealed class AirportScenario
             throw new ArgumentException("커퓨 시각은 시뮬레이션 시작 시각보다 빠를 수 없습니다.", nameof(curfewTime));
         }
 
+        var runwayList = (runways ?? new[] { runwayId })
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Select(id => id.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        if (runwayList.Length == 0)
+        {
+            throw new ArgumentException("활주로 목록은 하나 이상이어야 합니다.", nameof(runways));
+        }
+
+        if (!runwayList.Contains(runwayId, StringComparer.OrdinalIgnoreCase))
+        {
+            runwayList = new[] { runwayId }.Concat(runwayList).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        }
+
         ScenarioId = scenarioId;
         RunwayId = runwayId;
+        Runways = runwayList;
         StartTime = startTime;
         EndTime = endTime;
         CurfewTime = curfewTime ?? (scenarioId.StartsWith("cju-", StringComparison.OrdinalIgnoreCase) ? null : endTime);
@@ -50,11 +67,44 @@ public sealed class AirportScenario
         RunwayClosures = (runwayClosures ?? Array.Empty<RunwayClosureWindow>()).ToArray();
         GroundStops = (groundStops ?? Array.Empty<GroundStopWindow>()).ToArray();
         DiversionRequests = (diversionRequests ?? Array.Empty<DiversionRequestDefinition>()).ToArray();
+
+        var knownRunways = new HashSet<string>(Runways, StringComparer.OrdinalIgnoreCase);
+        foreach (var rotation in Rotations)
+        {
+            ValidateRunwayReference(knownRunways, rotation.RunwayId, nameof(rotation.RunwayId));
+            ValidateRunwayReference(knownRunways, rotation.ArrivalRunwayId, nameof(rotation.ArrivalRunwayId));
+            ValidateRunwayReference(knownRunways, rotation.DepartureRunwayId, nameof(rotation.DepartureRunwayId));
+        }
+
+        foreach (var profile in RunwayCapacityProfiles)
+        {
+            ValidateRunwayReference(knownRunways, profile.RunwayId, nameof(profile.RunwayId));
+        }
+
+        foreach (var closure in RunwayClosures)
+        {
+            ValidateRunwayReference(knownRunways, closure.RunwayId, nameof(closure.RunwayId));
+        }
+    }
+
+    private static void ValidateRunwayReference(ISet<string> knownRunways, string? runwayId, string argumentName)
+    {
+        if (string.IsNullOrWhiteSpace(runwayId))
+        {
+            return;
+        }
+
+        if (!knownRunways.Contains(runwayId))
+        {
+            throw new ArgumentException($"알 수 없는 활주로 참조입니다: {runwayId}", argumentName);
+        }
     }
 
     public string ScenarioId { get; }
 
     public string RunwayId { get; }
+
+    public IReadOnlyList<string> Runways { get; }
 
     public TimeSpan StartTime { get; }
 
